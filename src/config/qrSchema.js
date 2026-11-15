@@ -40,6 +40,14 @@ const PROFILE_COLUMNS = [
     { name: 'qr_order_radius', definition: 'INT NOT NULL DEFAULT 0' },
     { name: 'is_qr_radius_tableless', definition: 'INT NOT NULL DEFAULT 0' },
     { name: 'is_qr_radius_table', definition: 'INT NOT NULL DEFAULT 0' },
+    // Masasız QR-da "Gəlib götürəcəm" (takeaway) — yalnız manual rejimdə, superadmin açır
+    { name: 'is_qr_takeaway', definition: 'INT NOT NULL DEFAULT 0' },
+    // Masasız QR-da çatdırılma — yalnız manual rejimdə. Radius metrlə (0 — zona yoxlanmır),
+    // haqq və minimum sifariş manatla. Superadmin də eyni tiplə əlavə edir.
+    { name: 'is_qr_delivery', definition: 'INT NOT NULL DEFAULT 0' },
+    { name: 'qr_delivery_radius', definition: 'INT NOT NULL DEFAULT 0' },
+    { name: 'qr_delivery_fee', definition: 'DECIMAL(10,2) NOT NULL DEFAULT 0' },
+    { name: 'qr_delivery_min_order', definition: 'DECIMAL(10,2) NOT NULL DEFAULT 0' },
 ];
 
 // `sql/qr_orders.sql`-ə sonradan əlavə olunan sütunlar — köhnə cədvəldə də olsun

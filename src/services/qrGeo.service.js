@@ -198,7 +198,31 @@ const checkLocation = async (profile, tableless, location) => {
         : { ok: false, code: 'too_far', distance };
 };
 
+/**
+ * Çatdırılma zonası: qonaq çatdırılma nöqtəsini (telefonun yeri) göndəribsə restorana
+ * məsafə hesablanır və `qr_delivery_radius`-la (metr, 0 — limitsiz) müqayisə olunur.
+ * Nöqtə göndərilməyibsə (qonaq başqa ünvana sifariş verir) qəbul olunur — ünvanı kassa yoxlayır.
+ * Restoranın koordinatı tapılmırsa da yoxlama işləmir.
+ */
+const checkDeliveryZone = async (profile, location) => {
+    const lat = Number(location?.lat);
+    const lng = Number(location?.lng);
+    if (!validCoords(lat, lng)) return { ok: true, point: null, distance: null };
+    const point = { lat: Math.round(lat * 1e6) / 1e6, lng: Math.round(lng * 1e6) / 1e6 };
+
+    const coords = await restaurantCoords(profile);
+    if (!coords) return { ok: true, point, distance: null };
+    const distance = Math.round(distanceMeters(coords, point));
+    const radius = Math.max(0, Number(profile?.qr_delivery_radius) || 0);
+    if (!radius) return { ok: true, point, distance };
+    const accuracy = Math.max(0, Number(location?.accuracy) || 0);
+    return distance <= radius + Math.min(accuracy, MAX_ACCURACY_BONUS_M)
+        ? { ok: true, point, distance }
+        : { ok: false, code: 'outside_delivery_zone', distance };
+};
+
 module.exports = {
+    checkDeliveryZone,
     parseCoords,
     distanceMeters,
     radiusFor,

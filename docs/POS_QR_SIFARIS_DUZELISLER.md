@@ -96,6 +96,78 @@ Masa siyahısında yalnız **boş masalar** göstərilir: aktiv, son 24 saatda a
 
 ---
 
+## 3a. "Gəlib götürəcəm" (takeaway) sifarişi
+
+Superadmində restoran üçün **"Gəlib götürmə (takeaway)"** açılıbsa (yalnız manual rejimdə), ümumi menyu QR-ında qonaq "Restoranda" və ya "Gəlib götürəcəm" seçir. Takeaway üçün qonaq QR hesabına daxil olmalıdır (nömrə WhatsApp kodu ilə təsdiqlənib). Radius və masa yoxdur.
+
+`qr:order:new` payload-unda:
+
+| Sahə | Dəyər |
+|---|---|
+| `orderType` | `"takeaway"` (restoranda olanda əvvəlki kimi `"table"`) |
+| `mode` | həmişə `"manual"` |
+| `tableSource`, `tableId`, `hallId`, `location` | `null` |
+| `pickupAt` | Qonağın götürəcəyi vaxt (ISO, UTC). `null` — "ən tez" |
+| `customer` | Həmişə doludur: `{ id, name, surname, phone }` |
+| `note` | Əvvəlində `[GƏLİB GÖTÜRƏCƏK · 14:30 · +994…]` teqi olur, sonra qonağın qeydi |
+
+**İndiki POS-da nə olur:** sifariş bildirişə düşür, kassir qeyddəki teqdən takeaway olduğunu görür. Amma "Qəbul et" basanda masa pəncərəsi açılır və çek `sale_type: "dine_in"` ilə masaya yazılır (`qrOrderIntake.js:274`, `:375`). Bu düzəlməyənə qədər restoranda takeaway açarını **yandırmayın**.
+
+**Lazım olan düzəliş:**
+1. `acceptQrOrder` (`qrOrderManager.js`): `order.orderType === "takeaway"` olanda masa pəncərəsini (`requestTable`) açmayın, birbaşa `commitQrOrder`-ə keçin.
+2. `writeQrOrderToPos` (`qrOrderIntake.js`): takeaway-də çeki masasız, `sale_type: "takeaway"` ilə yaradın (POS-un öz takeaway çeki kimi). Masadakı açıq çekə **əlavə etməyin** (`table_id` yoxlaması takeaway-ə aid deyil).
+3. Çekdə və mətbəx çekində müştərinin adını, nömrəsini və `pickupAt` vaxtını (Bakı vaxtı ilə, "14:30") göstərin.
+4. Bildirişdə (`NotificationSidebar`) masa çipi yerinə "Gəlib götürəcək · 14:30" göstərin. İndi `meta.tableName` boş olduğu üçün "Masa seçilməyib" çıxır.
+
+**Yoxlama:**
+- Takeaway sifarişini qəbul edəndə masa pəncərəsi açılmamalı, kassada takeaway çeki yaranmalıdır.
+- Mətbəx çekində "Gəlib götürəcək", vaxt və müştəri nömrəsi olmalıdır.
+- Qonağın telefonunda status "qəbul edildi" olmalıdır (`qr:order:status`, əvvəlki kimi).
+
+---
+
+## 3b. Çatdırılma sifarişi
+
+Superadmində **"Çatdırılma"** açılıbsa (yalnız manual rejimdə), ümumi menyu QR-ında qonaq "Çatdırılma"nı seçir, QR hesabına daxil olur, ünvanı yazır və istəsə telefonun yerini əlavə edir. Restoranın ayarları: zona (metr, 0 — limitsiz), çatdırılma haqqı və minimum sifariş (₼).
+
+`qr:order:new` payload-unda:
+
+| Sahə | Dəyər |
+|---|---|
+| `orderType` | `"delivery"` |
+| `mode` | həmişə `"manual"` |
+| `tableSource`, `tableId`, `hallId`, `location`, `pickupAt` | `null` |
+| `customer` | Həmişə doludur: `{ id, name, surname, phone }` |
+| `delivery.address` | Qonağın yazdığı ünvan (məcburi) |
+| `delivery.details` | Mənzil, mərtəbə, giriş (və ya `null`) |
+| `delivery.location` | `{ lat, lng }` (qonaq yerini əlavə edibsə) və ya `null` |
+| `delivery.mapUrl` | Google Maps linki (kuryer üçün) və ya `null` |
+| `delivery.distance` | Restorana məsafə, metr (bilinirsə) |
+| `deliveryFee` | Restoranın çatdırılma haqqı (₼). `total`-a **daxil deyil**: `total` yalnız məhsullardır |
+| `note` | Əvvəlində `[ÇATDIRILMA · +994… · ünvan, mənzil · haqq 3.00 ₼]` teqi olur |
+
+Zona yalnız qonaq yerini əlavə edəndə yoxlanır. Yer yoxdursa sifariş qəbul olunur və ünvanı kassa yoxlayır. Minimum sifariş QR API-də yoxlanır.
+
+**İndiki POS-da nə olur:** takeaway-dəki kimi sifariş bildirişə düşür və kassir qeyddən çatdırılma olduğunu görür. Amma "Qəbul et" masa soruşur və çeki `dine_in` kimi masaya yazır. Bu düzəlməyənə qədər restoranda çatdırılma açarını **yandırmayın**.
+
+**Lazım olan düzəliş:**
+1. `acceptQrOrder`: `order.orderType === "delivery"` olanda masa pəncərəsini açmayın.
+2. `writeQrOrderToPos`: çeki masasız, `sale_type: "delivery"` ilə yaradın və bu sahələri doldurun:
+   - `delivery_fee` ← `order.deliveryFee`
+   - `customer_name` ← `customer.name + " " + customer.surname`
+   - `customer_phone` ← `customer.phone`
+   - `customer_address` ← `delivery.address` + `delivery.details`
+   Bu sahələri `Check.jsx` və `CustomerReceipt.jsx` artıq oxuyur.
+3. Kuryeri kassir mövcud `CourierModal` ilə təyin edir. Kuryerə ünvanla birlikdə `delivery.mapUrl` də göstərilsə (və ya çekdə QR kimi çap olunsa) yaxşı olar.
+4. Bildirişdə masa çipi yerinə "Çatdırılma · ünvan" göstərin.
+
+**Yoxlama:**
+- Çatdırılma sifarişini qəbul edəndə masa pəncərəsi açılmamalı, çatdırılma çeki yaranmalıdır.
+- Çekdə müştərinin adı, nömrəsi, ünvanı və çatdırılma haqqı olmalıdır, cəmə haqq da daxil olmalıdır.
+- Qonağın telefonunda status "qəbul edildi" olmalıdır.
+
+---
+
 ## 4. Restoran sahibi üçün qeyd: masa QR-ı ilə sifarişdə də təsdiq
 
 Bu, POS-da əlavə kod tələb etmir. Superadmində restoran üçün **"QR-dan Sifariş (Manual Təsdiq)"** açıq olmalıdır, "Birbaşa Masaya" isə bağlı. Manual rejimdə masa QR-ından gələn sifariş də birbaşa yazılmır: bildirişə düşür və ofisiant təsdiqləyir. 2-ci bənd düzələndən sonra masa orada hazır seçili olacaq.

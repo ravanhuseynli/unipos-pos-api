@@ -88,3 +88,21 @@ masalardan birini seçsin. Hər iki halda masanı ofisiant POS-da təsdiqləsin.
 | 7 | Server masa seçimini məcburi etmir (`tableId` istəyə bağlı), QR menyu edir (boş masa varsa) | Deploy zamanı köhnə klient sifariş verə bilsin; boş masa yoxdursa ofisiant seçir |
 | 8 | Masa QR-ı ilə sifarişdə təsdiq üçün yeni kod yoxdur — `manual` rejim | Manual rejim artıq bildirişə salır; POS-un masa pəncərəsindəki boşluq [`POS_QR_SIFARIS_DUZELISLER.md`](POS_QR_SIFARIS_DUZELISLER.md) |
 | 9 | Printerdə masa / ofisiant "[object Object]" və qəbul pəncərəsində masa — POS developeri düzəldir (MD) | İstifadəçi: "bizim tərəf" yalnız QR menyu və QR API |
+
+## R5 — Masasız QR-da gəlib götürmə və çatdırılma (2026-11-15)
+
+**İstək (Cumşud + Rəvan):** uzaqdan (ümumi QR / link ilə) sifarişdə qonaq "Gəlib götürəcəm" və ya "Çatdırılma" seçə bilsin.
+Hər biri superadmində restoran üzrə ayrıca açarla açılsın: QR-dan sifariş qəbul edən restoran takeaway-i, çatdırılmanı və ya
+heç birini qəbul etməyə bilər.
+
+| # | Qərar | Səbəb |
+|---|---|---|
+| 1 | `profiles.is_qr_takeaway`, `is_qr_delivery` — ayrıca açarlar, defolt 0; yalnız `manual` rejimdə | Hər biri ayrıca tənzimlənsin (istifadəçi); kassa təsdiqləməlidir |
+| 2 | Seçim yalnız masasız QR-dadır; masa QR-ı ilə sifariş həmişə restoranda | Masanın QR-ını skan edən masadadır |
+| 3 | Takeaway və çatdırılmada QR hesabı məcburidir (nömrə WhatsApp kodu ilə təsdiqlənib), radius və masa yoxdur | Qonaq restoranda deyil; saxta sifarişin qarşısını nömrə alır |
+| 4 | Takeaway: `pickupMinutes` (0 — ən tez, 12 saata qədər) → payload `pickupAt` (server saatı ilə) | Klient saatına güvənilmir |
+| 5 | Çatdırılma: ünvan məcburi, mənzil/mərtəbə istəyə bağlı, nöqtə (GPS) istəyə bağlı → `delivery.mapUrl` | Qonaq başqa ünvana sifariş verə bilər; nöqtə kuryerə xəritə linkidir |
+| 6 | `qr_delivery_radius` (m, 0 — limitsiz) yalnız nöqtə göndəriləndə yoxlanır; nöqtə yoxdursa ünvanı kassa yoxlayır | GPS-i məcburi etmək başqa ünvana sifarişi bağlayardı |
+| 7 | `qr_delivery_fee`, `qr_delivery_min_order` (₼); minimum serverdə yoxlanır; haqq payload-da `deliveryFee`, `total`-a daxil deyil | POS çekin `delivery_fee`-sinə yazır |
+| 8 | Köhnə POS üçün qeydin əvvəlinə `[GƏLİB GÖTÜRƏCƏK …]` / `[ÇATDIRILMA …]` teqi | POS düzələnə qədər kassir bildirişdən görsün |
+| 9 | POS-da masasız takeaway/delivery çeki — POS developeri (MD 3a, 3b). Düzələnə qədər açarlar yandırılmır | İstifadəçi: "bizim tərəf" QR menyu və QR API |

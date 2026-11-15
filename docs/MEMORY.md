@@ -92,3 +92,10 @@ DB_HOST=127.0.0.1 DB_PORT=33999 DB_USER=root DB_PASSWORD= DB_NAME=unipos_test PO
 - Linklər admin panelə aiddir (`ADMIN_OWNED_PROFILE_FIELDS` superadmin-də) — superadmin onları nə göstərir, nə yazır.
 - Boş masa hesabı buluddakı `orders`-dən gəlir (`idx_orders_profile_status_start` indeksi admin backend-dədir). Kassa oflayndırsa dolu masa boş görünə bilər — ofisiant təsdiqi buna görədir.
 - Qonağın koordinatı saxlanmır, payload-da yalnız `location.distance` / `accuracy` (metr).
+
+## Gəlib götürmə və çatdırılma (2026-11-15, R5)
+
+- Açarlar `is_qr_takeaway`, `is_qr_delivery` defolt 0 — push mövcud restoranlarda heç nəyi dəyişmir. `describeRestaurant` → `takeaway: bool`, `delivery: { fee, minOrder, radius } | null`.
+- İndiki POS takeaway/delivery-ni qəbul edəndə masa soruşur və çeki `dine_in` yazır (`qrOrderIntake.js`). POS düzəlməyənə qədər restoranlarda bu açarlar yandırılmamalıdır.
+- `qr_orders.table_id` takeaway/delivery-də 0-dır; limit masasız sifariş kimi IP-yə görədir.
+- Çatdırılma nöqtəsinin koordinatı payload-da saxlanır (kuryer üçün ünvanın bir hissəsidir) — radiusdakı "qonaq restorandadırmı" koordinatından fərqli olaraq.

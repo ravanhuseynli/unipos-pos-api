@@ -103,6 +103,65 @@ const NO_TABLE = { id: 0, name: null };
 const NO_HALL = { id: 0, name: null };
 
 /**
+ * "Gəlib götürəcəm" (takeaway): yalnız masasız QR-da, `manual` rejimdə (kassa təsdiqləyir)
+ * və superadmin `is_qr_takeaway`-i açıbsa. Masa və radius yoxdur — qonaq evdən də sifariş
+ * verə bilər, ona görə QR hesabı (WhatsApp kodu ilə təsdiqlənmiş nömrə) məcburidir.
+ */
+const takeawayAllowed = (profile, mode) => mode === 'manual' && Number(profile?.is_qr_takeaway) === 1;
+
+/**
+ * Çatdırılma: takeaway ilə eyni şərtlər (masasız QR, manual, QR hesabı) + superadmin `is_qr_delivery`.
+ * Haqq və minimum sifariş restoranın ayarıdır; zona (radius) yalnız qonaq nöqtə göndərəndə yoxlanır.
+ */
+const deliveryAllowed = (profile, mode) => mode === 'manual' && Number(profile?.is_qr_delivery) === 1;
+const deliverySettings = (profile) => ({
+    fee: money(profile?.qr_delivery_fee),
+    minOrder: money(profile?.qr_delivery_min_order),
+    radius: Math.max(0, Number(profile?.qr_delivery_radius) || 0),
+});
+const MAX_ADDRESS = 200;
+const MAX_ADDRESS_DETAILS = 100;
+const fmtMoney = (value) => money(value).toFixed(2);
+
+/** Çatdırılma ünvanı: mətn məcburidir; telefonun yeri (nöqtə) istəyə bağlı — kuryer üçün xəritə linki */
+const resolveDelivery = async (profile, raw) => {
+    const address = String(raw?.address ?? '').replace(/\s+/g, ' ').trim().slice(0, MAX_ADDRESS);
+    if (address.length < 5) {
+        throw new QrOrderError(400, 'address_required', 'Çatdırılma ünvanını yazın.');
+    }
+    const details = String(raw?.details ?? '').replace(/\s+/g, ' ').trim().slice(0, MAX_ADDRESS_DETAILS) || null;
+
+    const zone = await qrGeo.checkDeliveryZone(profile, raw?.location);
+    if (!zone.ok) {
+        throw new QrOrderError(403, 'outside_delivery_zone',
+            `Ünvanınız çatdırılma zonasından kənardadır (${(zone.distance / 1000).toFixed(1)} km).`);
+    }
+    return {
+        address,
+        details,
+        // Çatdırılma nöqtəsi — qonağın özünün paylaşdığı ünvan yeri (restoranda olma yoxlaması deyil)
+        location: zone.point,
+        mapUrl: zone.point ? `https://www.google.com/maps?q=${zone.point.lat},${zone.point.lng}` : null,
+        distance: zone.distance,
+    };
+};
+const MAX_PICKUP_MINUTES = 12 * 60;
+
+/** "Ən tez" → null; əks halda indidən N dəqiqə sonra (klient saatına güvənilmir). */
+const pickupTime = (raw) => {
+    if (raw == null || raw === '' || Number(raw) === 0) return null;
+    const minutes = Number(raw);
+    if (!Number.isInteger(minutes) || minutes < 0 || minutes > MAX_PICKUP_MINUTES) {
+        throw new QrOrderError(400, 'invalid_pickup_time', 'Götürmə vaxtı yanlışdır.');
+    }
+    return new Date(Date.now() + minutes * 60 * 1000);
+};
+
+/** Bakı vaxtı ilə "14:30" — köhnə POS qeyddən oxusun deyə */
+const bakuClock = (date) =>
+    date.toLocaleTimeString('en-GB', { timeZone: 'Asia/Baku', hour: '2-digit', minute: '2-digit', hour12: false });
+
+/**
  * QR menyu hesabı (`Authorization: Bearer <qr_user token>`, bax: qr_auth.controller).
  * Token yoxdursa / etibarsızdırsa `null` — masa sifarişi üçün hesab məcburi deyil.
  */
@@ -195,6 +254,10 @@ const describeRestaurant = async ({ username }) => {
         hall: null,
         mode,
         tableless,
+        // "Gəlib götürəcəm" seçimi (bax: takeawayAllowed)
+        takeaway: takeawayAllowed(profile, mode),
+        // Çatdırılma: { fee, minOrder, radius } və ya null (bax: deliveryAllowed)
+        delivery: deliveryAllowed(profile, mode) ? deliverySettings(profile) : null,
         location: tableless ? await qrGeo.describeLocationRule(profile, true) : { required: false, radius: 0 },
         online: await isRestaurantOnline(profile.id),
     };
@@ -429,6 +492,29 @@ const createOrder = async ({ body, ip, authHeader }) => {
 
     if (Number(profile.is_menu_block) === 1) throw new QrOrderError(403, 'menu_blocked', 'Menyu hazırda bağlıdır.');
 
+    // Sifariş növü: `table` (restoranda, defolt) | `takeaway` (gəlib götürəcəm) | `delivery` (çatdırılma).
+    // Takeaway və çatdırılmada masa və radius yoxdur, QR hesabı (təsdiqlənmiş nömrə) məcburidir.
+    const orderType = ['takeaway', 'delivery'].includes(body?.orderType) ? body.orderType : 'table';
+    const takeaway = orderType === 'takeaway';
+    const delivery = orderType === 'delivery';
+    const offsite = takeaway || delivery;
+    let pickupAt = null;
+    let deliveryInfo = null;
+    if (offsite) {
+        if (!tableless || !(takeaway ? takeawayAllowed(profile, mode) : deliveryAllowed(profile, mode))) {
+            throw takeaway
+                ? new QrOrderError(403, 'takeaway_disabled', 'Bu restoranda gəlib götürmə sifarişi aktiv deyil.')
+                : new QrOrderError(403, 'delivery_disabled', 'Bu restoranda çatdırılma aktiv deyil.');
+        }
+        if (!customer) {
+            throw new QrOrderError(401, 'login_required', takeaway
+                ? 'Gəlib götürmə sifarişi üçün hesabınıza daxil olun.'
+                : 'Çatdırılma sifarişi üçün hesabınıza daxil olun.');
+        }
+        if (takeaway) pickupAt = pickupTime(body?.pickupMinutes);
+        else deliveryInfo = await resolveDelivery(profile, body?.delivery);
+    }
+
     // Təkrar göndəriş (iki dəfə basılma, şəbəkə kəsilməsi) eyni uuid ilə gəlir
     const requestedUuid = typeof body?.orderUuid === 'string' && UUID_RE.test(body.orderUuid)
         ? body.orderUuid.toLowerCase()
@@ -447,8 +533,9 @@ const createOrder = async ({ body, ip, authHeader }) => {
         throw new QrOrderError(409, 'restaurant_offline', 'Restoran hazırda onlayn sifariş qəbul etmir.');
     }
 
-    // Radius: qonaq restoranın yanındadırmı (superadmin-də hansı QR növü üçün açılıbsa)
-    const place = await qrGeo.checkLocation(profile, tableless, body?.location);
+    // Radius: qonaq restoranın yanındadırmı (superadmin-də hansı QR növü üçün açılıbsa).
+    // Takeaway və çatdırılmada yoxlanmır — qonaq restoranda deyil.
+    const place = offsite ? { ok: true, distance: null } : await qrGeo.checkLocation(profile, tableless, body?.location);
     if (!place.ok) {
         throw place.code === 'location_required'
             ? new QrOrderError(400, 'location_required', 'Sifariş üçün yerinizi paylaşın: restoranda olduğunuz yoxlanılır.')
@@ -457,7 +544,7 @@ const createOrder = async ({ body, ip, authHeader }) => {
 
     // Masasız sifariş: qonaq boş masalardan birini seçib (istəyə bağlı — köhnə klient göndərmir,
     // onda masanı ofisiant seçir). `qr_orders.table_id` 0 qalır: limit IP-yə görə gedir.
-    const guestPick = tableless && body?.tableId != null && body?.tableId !== ''
+    const guestPick = tableless && !offsite && body?.tableId != null && body?.tableId !== ''
         ? await resolveGuestTable(profile.id, body.tableId)
         : null;
     const orderTable = guestPick ? guestPick.table : table;
@@ -482,13 +569,37 @@ const createOrder = async ({ body, ip, authHeader }) => {
 
     const items = await buildOrderItems(profile.id, normalizeLines(body?.items));
     const total = money(items.reduce((sum, i) => sum + i.line_total, 0));
+    const deliveryFee = delivery ? deliverySettings(profile).fee : null;
+    if (delivery) {
+        const { minOrder } = deliverySettings(profile);
+        if (minOrder > 0 && total < minOrder) {
+            throw new QrOrderError(400, 'below_min_order', `Çatdırılma üçün minimum sifariş ${fmtMoney(minOrder)} ₼-dir.`);
+        }
+    }
     const guestCount = Number.parseInt(body?.guestCount, 10);
     const orderUuid = requestedUuid || crypto.randomUUID();
+
+    // Yeni POS `orderType`/`pickupAt`-ı oxuyur. Köhnə POS yalnız qeydi göstərir — kassir
+    // sifarişin gəlib götürmə olduğunu və vaxtını oradan görsün.
+    let note = cleanText(body?.note);
+    let tag = null;
+    if (takeaway) tag = `[GƏLİB GÖTÜRƏCƏK · ${pickupAt ? bakuClock(pickupAt) : 'ƏN TEZ'} · ${customer.phone || ''}]`;
+    if (delivery) {
+        const where = [deliveryInfo.address, deliveryInfo.details].filter(Boolean).join(', ');
+        tag = `[ÇATDIRILMA · ${customer.phone || ''} · ${where}${deliveryFee ? ` · haqq ${fmtMoney(deliveryFee)} ₼` : ''}]`;
+    }
+    if (tag) note = note ? `${tag} ${note}` : tag;
 
     const payload = {
         v: 1,
         orderUuid,
-        orderType: 'table',
+        orderType,
+        // Takeaway: qonağın istədiyi götürmə vaxtı (ISO); null — "ən tez"
+        pickupAt: pickupAt ? pickupAt.toISOString() : null,
+        // Çatdırılma: { address, details, location: {lat,lng}|null, mapUrl, distance }; haqq ayrıca
+        // (`total` yalnız məhsullardır — POS çekin `delivery_fee`-sinə yazır)
+        delivery: deliveryInfo,
+        deliveryFee,
         mode,
         profileId: Number(profile.id),
         // Masa: `qr` — masa QR-ından (imzalı, dəqiq); `guest` — masasız QR-da qonaq özü seçib
@@ -502,7 +613,7 @@ const createOrder = async ({ body, ip, authHeader }) => {
         location: place.distance != null ? { distance: place.distance, accuracy: place.accuracy ?? null } : null,
         customer,
         guestCount: Number.isInteger(guestCount) && guestCount > 0 && guestCount < 100 ? guestCount : null,
-        note: cleanText(body?.note),
+        note,
         createdAt: new Date().toISOString(),
         items,
         total,
