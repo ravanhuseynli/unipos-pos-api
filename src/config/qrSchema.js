@@ -35,6 +35,11 @@ const PROFILE_COLUMNS = [
     // Otel rejimi — superadmin / admin backend də eyni sütunu yaradır (TINYINT(4), defolt 0).
     // GET /pos/menu bu sütunu SELECT edir: yoxdursa bütün menyular düşərdi, ona görə burada da təmin olunur.
     { name: 'is_hotel_mode', definition: 'TINYINT(4) NOT NULL DEFAULT 0' },
+    // QR sifarişində radius (services/qrGeo.service.js) — superadmin də eyni tərif ilə əlavə edir.
+    // Metr; 0 — yoxlama yoxdur. Restoranın yeri Google Maps linkindən götürülür.
+    { name: 'qr_order_radius', definition: 'INT NOT NULL DEFAULT 0' },
+    { name: 'is_qr_radius_tableless', definition: 'INT NOT NULL DEFAULT 0' },
+    { name: 'is_qr_radius_table', definition: 'INT NOT NULL DEFAULT 0' },
 ];
 
 // `sql/qr_orders.sql`-ə sonradan əlavə olunan sütunlar — köhnə cədvəldə də olsun

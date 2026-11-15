@@ -2,6 +2,7 @@ const crypto = require('crypto');
 const { pool } = require('../config/database');
 const { verifyTableToken, guestTokenFor } = require('../utils/tableToken');
 const { verifyQrUserToken, QrSessionError } = require('../utils/qrUserToken');
+const qrGeo = require('./qrGeo.service');
 
 /**
  * QR-dan masa sifarişi (bax: unipos-new-superadmin/docs/QR_ORDER_SOCKET_PLAN.md).
@@ -161,33 +162,104 @@ const isRestaurantOnline = async (profileId) => {
     return sockets.length > 0;
 };
 
-/** QR menyu masa səhifəsi üçün: masa, zal, rejim, restoran onlayndırmı */
+/**
+ * QR menyu masa səhifəsi üçün: masa, zal, rejim, restoran onlayndırmı.
+ * `location` — sifarişdə qonağın yeri tələb olunurmu (radius, bax: qrGeo.service).
+ */
 const describeTable = async ({ token, username }) => {
     const { profile, table, hall } = await resolveTable(token, username);
+    const mode = qrOrderMode(profile);
     return {
         restaurant: { id: profile.id, username: profile.username, name: profile.restaurant_name },
         table,
         hall,
-        mode: qrOrderMode(profile),
+        mode,
+        location: mode ? await qrGeo.describeLocationRule(profile, false) : { required: false, radius: 0 },
         online: await isRestaurantOnline(profile.id),
     };
 };
 
 /**
  * Masa QR-ı olmadan açılan menyu üçün: restoranda masasız sifariş mümkündürmü.
- * `tableless` yalnız `manual` rejimdə true-dur — orada masanı ofisiant seçir.
+ * `tableless` yalnız `manual` rejimdə true-dur — qonaq boş masalardan birini seçir
+ * (GET .../tables), ofisiant POS-da təsdiqləyir və lazım olsa dəyişir.
  */
 const describeRestaurant = async ({ username }) => {
     const profile = await getProfileByUsername(username);
     if (!profile) throw new QrOrderError(404, 'restaurant_not_found', 'Restoran tapılmadı.');
     const mode = qrOrderMode(profile);
+    const tableless = mode === 'manual';
     return {
         restaurant: { id: profile.id, username: profile.username, name: profile.restaurant_name },
         table: null,
         hall: null,
         mode,
-        tableless: mode === 'manual',
+        tableless,
+        location: tableless ? await qrGeo.describeLocationRule(profile, true) : { required: false, radius: 0 },
         online: await isRestaurantOnline(profile.id),
+    };
+};
+
+/* ==================================================
+   BOŞ MASALAR (masasız sifarişdə qonaq seçir)
+================================================== */
+
+// Kassa çekləri buluda ~2 saniyəyə sinxron edir (POS SyncService). Sinxron alınmayıb
+// "açıq" qalmış köhnə çek masanı əbədi dolu göstərməsin deyə yalnız son 24 saat sayılır.
+const OPEN_CHECK_HOURS = 24;
+
+const openCheckClause = `
+    SELECT 1 FROM orders o
+     WHERE o.profile_id = t.profile_id AND o.table_id = t.id AND o.status = 1
+       AND o.deleted_at IS NULL AND o.start_date >= NOW() - INTERVAL ${OPEN_CHECK_HOURS} HOUR`;
+
+const toTableItem = (row) => ({
+    id: Number(row.id),
+    name: row.name,
+    hall: Number(row.hall_id) && row.hall_name ? { id: Number(row.hall_id), name: row.hall_name } : null,
+});
+
+/** Restoranın aktiv və hazırda açıq çeki olmayan masaları — zal, sonra masa sırası ilə */
+const listFreeTables = async ({ username }) => {
+    const profile = await getProfileByUsername(username);
+    if (!profile) throw new QrOrderError(404, 'restaurant_not_found', 'Restoran tapılmadı.');
+    if (qrOrderMode(profile) !== 'manual') return { tables: [] };
+
+    const [rows] = await pool.execute(
+        `SELECT t.id, t.name, t.hall_id, g.name AS hall_name
+           FROM tables t
+           LEFT JOIN table_groups g ON g.id = t.hall_id AND g.profile_id = t.profile_id
+          WHERE t.profile_id = ? AND t.is_active = 1 AND NOT EXISTS (${openCheckClause})
+          ORDER BY COALESCE(g.ordering, 0), g.id, t.ordering, t.id`,
+        [profile.id]
+    );
+    return { tables: rows.map(toTableItem) };
+};
+
+/**
+ * Masasız sifarişdə qonağın seçdiyi masa. Masa bu restorana aid, aktiv və boş olmalıdır.
+ * Bu masa İPUCUDUR: ofisiant POS-da təsdiqləyir (`tableSource: 'guest'`).
+ */
+const resolveGuestTable = async (profileId, rawTableId) => {
+    const tableId = Number.parseInt(rawTableId, 10);
+    if (!Number.isInteger(tableId) || tableId <= 0) {
+        throw new QrOrderError(400, 'invalid_table_choice', 'Masa düzgün seçilməyib.');
+    }
+    const [rows] = await pool.execute(
+        `SELECT t.id, t.name, t.hall_id, g.name AS hall_name, EXISTS (${openCheckClause}) AS busy
+           FROM tables t
+           LEFT JOIN table_groups g ON g.id = t.hall_id AND g.profile_id = t.profile_id
+          WHERE t.id = ? AND t.profile_id = ? AND t.is_active = 1
+          LIMIT 1`,
+        [tableId, profileId]
+    );
+    const row = rows[0];
+    if (!row) throw new QrOrderError(404, 'invalid_table_choice', 'Seçilən masa tapılmadı. Siyahını yeniləyin.');
+    if (Number(row.busy)) throw new QrOrderError(409, 'table_busy', 'Bu masa artıq doludur. Başqa masa seçin.');
+    const item = toTableItem(row);
+    return {
+        table: { id: item.id, name: item.name },
+        hall: item.hall || NO_HALL,
     };
 };
 
@@ -375,6 +447,25 @@ const createOrder = async ({ body, ip, authHeader }) => {
         throw new QrOrderError(409, 'restaurant_offline', 'Restoran hazırda onlayn sifariş qəbul etmir.');
     }
 
+    // Radius: qonaq restoranın yanındadırmı (superadmin-də hansı QR növü üçün açılıbsa)
+    const place = await qrGeo.checkLocation(profile, tableless, body?.location);
+    if (!place.ok) {
+        throw place.code === 'location_required'
+            ? new QrOrderError(400, 'location_required', 'Sifariş üçün yerinizi paylaşın: restoranda olduğunuz yoxlanılır.')
+            : new QrOrderError(403, 'too_far', 'Restorandan uzaqdasınız. QR-dan sifariş yalnız restoranda verilə bilər.');
+    }
+
+    // Masasız sifariş: qonaq boş masalardan birini seçib (istəyə bağlı — köhnə klient göndərmir,
+    // onda masanı ofisiant seçir). `qr_orders.table_id` 0 qalır: limit IP-yə görə gedir.
+    const guestPick = tableless && body?.tableId != null && body?.tableId !== ''
+        ? await resolveGuestTable(profile.id, body.tableId)
+        : null;
+    const orderTable = guestPick ? guestPick.table : table;
+    const orderHall = guestPick ? guestPick.hall : hall;
+    let tableSource = null;
+    if (!tableless) tableSource = 'qr';
+    else if (guestPick) tableSource = 'guest';
+
     // Masalı sifariş masaya görə, masasız isə qonağın IP-sinə görə məhdudlaşır —
     // əks halda bütün masasız qonaqlar bir ortaq limiti paylaşardı
     const [[recent]] = await pool.execute(
@@ -400,11 +491,15 @@ const createOrder = async ({ body, ip, authHeader }) => {
         orderType: 'table',
         mode,
         profileId: Number(profile.id),
-        // Masasız: null — POS bildirişdə "Masa seçilməyib" göstərir, ofisiant masanı seçir
-        hallId: tableless ? null : hall.id,
-        hallName: hall.name,
-        tableId: tableless ? null : table.id,
-        tableName: table.name,
+        // Masa: `qr` — masa QR-ından (imzalı, dəqiq); `guest` — masasız QR-da qonaq özü seçib
+        // (ipucu, ofisiant təsdiqləyir); null — masa yoxdur, POS "Masa seçilməyib" göstərir
+        tableSource,
+        hallId: tableSource ? orderHall.id : null,
+        hallName: orderHall.name,
+        tableId: tableSource ? orderTable.id : null,
+        tableName: orderTable.name,
+        // Radius yoxlanıbsa qonağın restorana məsafəsi (metr). Koordinatın özü saxlanmır.
+        location: place.distance != null ? { distance: place.distance, accuracy: place.accuracy ?? null } : null,
         customer,
         guestCount: Number.isInteger(guestCount) && guestCount > 0 && guestCount < 100 ? guestCount : null,
         note: cleanText(body?.note),
@@ -530,6 +625,7 @@ module.exports = {
     orderRoom,
     describeTable,
     describeRestaurant,
+    listFreeTables,
     createOrder,
     flushPending,
     applyPosStatus,

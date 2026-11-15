@@ -70,3 +70,21 @@ MySQL bazasını işlədir (sahibin təsdiqi).
 | 6 | Server açılanda bir dəfəlik, təkrarlana bilən köçürmə: hesabsız `qr_users` → hesab (bcrypt heşi olduğu kimi, `sms_consent = 0`), sifariş / rəy restoranlarında `customers` sətri | Köhnə qonaqlar razılıq mətnini görməyib; köçürmə serveri gözlətmir |
 | 7 | Şifrə başqa yerdə dəyişəndə / hesab silinəndə QR tokenləri burada bitir (güzgü `sifre` ≠ hesab `password_hash`) | Admin backend-də dəyişiklik olmadan da sessiyalar bitsin |
 | 8 | `customer_accounts` yoxdursa köhnə (yalnız `qr_users`) axın | Admin backend gec deploy olunsa QR girişi düşməsin |
+
+## R4 — QR sifarişində radius və masasız QR-da masa seçimi (2026-11-15)
+
+**İstək (Cumşud + Rəvan):** QR-dan sifariş yalnız restoranda olan qonaqdan qəbul olunsun (radius). Radiusu superadmin restoran
+üzrə tənzimləsin: masasız (ümumi) QR-a, masa QR-ına və ya hər ikisinə. Masasız QR-dan sifarişdə qonaq siyahıdan **yalnız boş**
+masalardan birini seçsin. Hər iki halda masanı ofisiant POS-da təsdiqləsin.
+
+| # | Qərar | Səbəb |
+|---|---|---|
+| 1 | Restoranın yeri ayrıca daxil edilmir: `profiles.google_maps_url` / `google_map_link`-dən götürülür (qısa link yönləndirmə ilə açılır) | Linklər admin paneldə artıq var (istifadəçi) |
+| 2 | `profiles.qr_order_radius` (metr, 0 = yox), `is_qr_radius_tableless`, `is_qr_radius_table` — superadmin › QR Sifariş | "Birinə və ya hər ikisinə qoymaq" (istifadəçi) |
+| 3 | Yoxlama serverdədir; qonağın GPS dəqiqliyinə 100 m-ə qədər güzəşt | Bina içində GPS 20–100 m yanılır; 1 km dəqiqlikli yer "restoranda" sayılmasın |
+| 4 | Linkdən koordinat alınmırsa yoxlama işləmir (sifariş buraxılır, log) | Səhv link bütün QR sifarişlərini bağlamamalıdır |
+| 5 | Boş masa = aktiv və son 24 saatda açılmış açıq çeki (`orders.status = 1`, silinməmiş) olmayan masa | POS çekləri buluda ~2 san-yə sinxron edir; sinxron alınmamış köhnə "açıq" çek masanı əbədi bağlamasın |
+| 6 | Qonağın seçdiyi masa ipucudur: payload-da `tableSource: 'guest'`, `qr_orders.table_id` 0 qalır | Ofisiant təsdiqləyir; limit masasız sifarişdə IP-yə görə qalır |
+| 7 | Server masa seçimini məcburi etmir (`tableId` istəyə bağlı), QR menyu edir (boş masa varsa) | Deploy zamanı köhnə klient sifariş verə bilsin; boş masa yoxdursa ofisiant seçir |
+| 8 | Masa QR-ı ilə sifarişdə təsdiq üçün yeni kod yoxdur — `manual` rejim | Manual rejim artıq bildirişə salır; POS-un masa pəncərəsindəki boşluq [`POS_QR_SIFARIS_DUZELISLER.md`](POS_QR_SIFARIS_DUZELISLER.md) |
+| 9 | Printerdə masa / ofisiant "[object Object]" və qəbul pəncərəsində masa — POS developeri düzəldir (MD) | İstifadəçi: "bizim tərəf" yalnız QR menyu və QR API |

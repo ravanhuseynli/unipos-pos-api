@@ -44,11 +44,27 @@ const getRestaurant = async (req, res) => {
 };
 
 /**
+ * @desc    Masasız sifariş üçün boş masalar (aktiv, açıq çeki olmayan) — qonaq birini seçir
+ * @route   GET /api/qr-orders/restaurant/:username/tables
+ * @access  Public
+ */
+const getFreeTables = async (req, res) => {
+    try {
+        const data = await qrOrders.listFreeTables({ username: req.params.username });
+        res.json({ success: true, data });
+    } catch (error) {
+        handleError(res, error, 'QR free tables');
+    }
+};
+
+/**
  * @desc    QR-dan sifariş — qiymətlər serverdə hesablanır, kassaya socket ilə gedir
  * @route   POST /api/qr-orders
- * @body    { token?, r, orderUuid?, note?, guestCount?, items: [{ productId, quantity, comment?, modifiers?: [{ id, count }] }] }
+ * @body    { token?, r, orderUuid?, note?, guestCount?, tableId?, location?: { lat, lng, accuracy },
+ *            items: [{ productId, quantity, comment?, modifiers?: [{ id, count }] }] }
  *          `token` (masa QR-ı) yalnız `manual` rejimdə istəyə bağlıdır — masasız sifarişdə
- *          masanı ofisiant POS-da seçir. `direct` rejimdə məcburidir.
+ *          qonaq `tableId` ilə boş masanı seçir, ofisiant POS-da təsdiqləyir. `direct` rejimdə məcburidir.
+ *          `location` — radius açıqdırsa məcburidir (`location.required`, bax: GET table / restaurant).
  *          `Authorization: Bearer <qr_user token>` istəyə bağlıdır — qonağın adı kassaya gedir
  * @access  Public (masa tokeni imzalıdır)
  */
@@ -84,4 +100,4 @@ const getOrder = async (req, res) => {
     }
 };
 
-module.exports = { getTable, getRestaurant, createOrder, getOrder };
+module.exports = { getTable, getRestaurant, getFreeTables, createOrder, getOrder };

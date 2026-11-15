@@ -1,0 +1,101 @@
+# POS: QR sifarişi üzrə düzəlişlər
+
+POS developeri üçün. Bu düzəlişlər POS-un (`POS-ReDesing/electron/front`) koduna aiddir.
+QR menyu (qr.unipos.tech) və QR API (qrapi.unipos.tech) tərəfi ayrıca hazırlanıb, aşağıda 3-cü bölmədə təsvir olunur.
+
+Fayllar:
+- `front/src/utils/qrOrderIntake.js`: sifarişi POS-a yazır və mətbəxə çap edir
+- `front/src/utils/qrOrderManager.js`: socket-dən gələn sifariş, qəbul və rədd
+- `front/src/App.jsx`: masa seçmə pəncərəsi (`SplitTableSelect`)
+- `front/src/components/Receipt/KitchenReceipt.jsx`: mətbəx çekinin şablonu
+
+---
+
+## 1. Mətbəx çekində masa çıxmır, ofisiant "[object Object]" yazılır
+
+**Səbəb.** `printQrOrderToKitchen` (`qrOrderIntake.js`) `processAndPrintOrders`-ə başqa formatda kontekst ötürür.
+POS-un öz çapı (`Check.jsx`, `remoteOrderPrint.js`) sətir gözləyir, QR isə obyekt verir:
+
+| Sahə | `KitchenReceipt` gözləyir | QR indi verir |
+|---|---|---|
+| `table` | sətir: `"5"` | obyekt: `{ id, name, hall_id }` |
+| `waiter` | sətir: `"Əli"` | obyekt: `{ id, name }` → `String(waiter)` = `"[object Object]"` |
+| `hallName` | sətir | ötürülmür (`hall: {…}` obyekti verilir) |
+| `orderId` | çekin uuid-i | ötürülmür (`uuid` adı ilə gedir) |
+| `checkData` | `{ uuid, id, sale_type, guest_count }` | ötürülmür: çek nömrəsi və qonaq sayı çıxmır |
+| `terminalInfo`, `profileData`, `typeName` | dolu | ötürülmür |
+
+`KitchenReceipt` `String(table)` və `String(waiter)` edir. Obyekt gələndə ya `[object Object]` yazılır, ya da sahə boş qalır.
+
+**Düzəliş.** `printQrOrderToKitchen`-də `printContext` POS-un öz çapındakı kimi qurulmalıdır (bax: `Check.jsx`, `printCtx`):
+
+```js
+const printContext = {
+  table: table.name || t("table"),
+  waiter: waiterName || "QR Sifariş",
+  hallName: table.hall_name || order.hallName || "",
+  orderId: orderUuid,
+  terminalInfo: profileData?.data?.terminal || {},
+  typeName: t("dine_in"),          // və ya POS-un satış növü adı funksiyası
+  checkData: {
+    uuid: orderUuid,
+    id: checkId,
+    sale_type: "dine_in",
+    guest_count: order.guestCount ?? 0,
+  },
+  profileData,                     // Redux LoginSlice.loginedProfileData
+};
+```
+
+`profileData` hazırda `qrOrderManager`-in kontekstində yoxdur. `configureQrOrderManager`-ə `getProfileData` əlavə edib `writeQrOrderToPos`-a ötürmək lazımdır.
+
+**Yoxlama:** manual rejimdə QR sifarişini qəbul edin. Mətbəx çekində "Satış yeri: Zal - 5", ofisiantın adı və çek nömrəsi çıxmalıdır.
+
+---
+
+## 2. Qəbul edəndə masa pəncərəsi QR-dan gələn masanı seçmir
+
+**Səbəb.** `qrOrderManager.acceptQrOrder` şərhində yazılıb ki, QR-dan masa gəlibsə o, əvvəlcədən seçilmiş göstərilir. Amma `App.jsx`-də `SplitTableSelect`-ə sifariş ötürülmür:
+
+```jsx
+<SplitTableSelect show={!!qrTablePicker} onClose={…} onSelect={…} />
+```
+
+`SplitTableSelect` (`components/SlpitOrderModa/SplitTableSelect.jsx`) yalnız `show`, `onClose`, `onSelect` qəbul edir. Nəticədə ofisiant masa QR-ı ilə gələn sifarişdə də masanı yenidən əl ilə axtarır.
+
+**Düzəliş:**
+1. `SplitTableSelect`-ə `initialTableId` / `initialHallId` parametri əlavə edin. Pəncərə açılanda həmin zalın tabı açılsın, masa vurğulanmış (seçili) olsun.
+2. `App.jsx`-də ötürün: `initialTableId={qrTablePicker?.order?.tableId}`, `initialHallId={qrTablePicker?.order?.hallId}`.
+3. Masa gəlibsə, pəncərənin yuxarısında "Masa 5 · Teras — Təsdiqlə" düyməsi olsun: ofisiant bir toxunuşla təsdiqləyir, istəsə başqa masa seçir.
+4. `order.tableSource` (3-cü bölmə) `"guest"`-dirsə yanında "Qonaq seçib", `"qr"`-dirsə "Masa QR-ı" yazılsın. Qonağın seçdiyi masa yoxlanmalıdır, masa QR-ı isə dəqiqdir.
+
+**Yoxlama:**
+- Masa QR-ı ilə manual sifariş: pəncərədə həmin masa seçili olmalıdır.
+- Masasız QR-dan, qonağın seçdiyi masa ilə: o masa seçili, yanında "Qonaq seçib" yazılmalıdır.
+- Masasız QR-dan, masa seçilmədən: əvvəlki kimi heç nə seçili olmamalıdır.
+
+---
+
+## 3. QR API-dən gələn yeni sahələr (`qr:order:new`)
+
+Köhnə sahələr dəyişməyib. Yeni sahələr əlavə olunub:
+
+| Sahə | Dəyər | Məna |
+|---|---|---|
+| `tableSource` | `"qr"` | Masa QR-ından gəlib, masa dəqiqdir (imzalı token) |
+| | `"guest"` | Masasız (ümumi) QR-dan, qonaq boş masalardan birini **özü seçib**. Bu, ipucudur, ofisiant təsdiqləyir |
+| | `null` | Masa yoxdur, ofisiant seçir (əvvəlki davranış) |
+| `location` | `{ distance, accuracy }` və ya `null` | Radius yoxlanıbsa qonağın restorana məsafəsi (metr). Koordinat göndərilmir |
+
+Diqqət ediləsi məqamlar:
+- `tableSource: "guest"` olan sifarişdə `tableId`, `tableName`, `hallId`, `hallName` artıq **doludur**. Bu sifarişlər həmişə `mode: "manual"`-dır, birbaşa yazılmamalıdır, yalnız bildirişə düşməlidir. İndiki kod bunu düzgün edir: `direct` yolu yalnız `mode === "direct"`-də işləyir. Bu davranışı saxlayın.
+- Bildirişdə (`NotificationSidebar`, `meta.tableName`) masa adı artıq qonağın seçdiyi masanı göstərəcək. Yanında "Qonaq seçib" yazmaq yaxşı olar.
+- `location.distance` varsa bildirişdə "Restoranda · 35 m" kimi göstərmək olar (istəyə bağlı).
+
+Masa siyahısında yalnız **boş masalar** göstərilir: aktiv, son 24 saatda açılmış açıq çeki (`orders.status = 1`) olmayan masalar. Bu, POS-un buluda sinxronundan (`SyncService`, ~2 san.) asılıdır. Kassa oflayn olanda dolu masa boş görünə bilər. Ofisiantın təsdiqi buna görə lazımdır.
+
+---
+
+## 4. Restoran sahibi üçün qeyd: masa QR-ı ilə sifarişdə də təsdiq
+
+Bu, POS-da əlavə kod tələb etmir. Superadmində restoran üçün **"QR-dan Sifariş (Manual Təsdiq)"** açıq olmalıdır, "Birbaşa Masaya" isə bağlı. Manual rejimdə masa QR-ından gələn sifariş də birbaşa yazılmır: bildirişə düşür və ofisiant təsdiqləyir. 2-ci bənd düzələndən sonra masa orada hazır seçili olacaq.

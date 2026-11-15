@@ -85,3 +85,10 @@ DB_HOST=127.0.0.1 DB_PORT=33999 DB_USER=root DB_PASSWORD= DB_NAME=unipos_test PO
 ```
 `dotenv` mövcud env dəyişənlərini əvəz etmir — override işləyir. Minimal sxem: profiles, terminal_groups, profile_taxes, tags, waiters, tables, table_groups, orders, orders_items (+ menyu üçün categories, products, reviews, product_modifier*).
 `pkill -f "<sətir>"` istifadə etməyin — komandanın özünü də öldürür; `kill $(lsof -t -i:PORT)`.
+
+## QR radius və boş masalar (2026-11-15, R4)
+
+- Restoranın koordinatı `profiles.google_maps_url` (paylaşım linki) və `google_map_link` (embed, bəzən bütöv `<iframe>`)-dən çıxarılır: `!3d<lat>!4d<lng>` (yer nişanı) → `!2d<lng>!3d<lat>` (embed mərkəzi) → `?q=lat,lng` → `@lat,lng`. `maps.app.goo.gl` qısa linki yalnız Google hostlarına yönləndirmə ilə açılır (SSRF qoruması). Nəticə prosesdə keşlənir (6 saat, xəta 10 dəq) — link dəyişəndə açar da dəyişir. Qısa link real linklə yoxlanmayıb.
+- Linklər admin panelə aiddir (`ADMIN_OWNED_PROFILE_FIELDS` superadmin-də) — superadmin onları nə göstərir, nə yazır.
+- Boş masa hesabı buluddakı `orders`-dən gəlir (`idx_orders_profile_status_start` indeksi admin backend-dədir). Kassa oflayndırsa dolu masa boş görünə bilər — ofisiant təsdiqi buna görədir.
+- Qonağın koordinatı saxlanmır, payload-da yalnız `location.distance` / `accuracy` (metr).
