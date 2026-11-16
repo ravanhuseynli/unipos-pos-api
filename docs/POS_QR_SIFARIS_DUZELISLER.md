@@ -115,12 +115,12 @@ Superadmində restoran üçün **"Gəlib götürmə (takeaway)"** açılıbsa (y
 
 **Lazım olan düzəliş:**
 1. `acceptQrOrder` (`qrOrderManager.js`): `order.orderType === "takeaway"` olanda masa pəncərəsini (`requestTable`) açmayın, birbaşa `commitQrOrder`-ə keçin.
-2. `writeQrOrderToPos` (`qrOrderIntake.js`): takeaway-də çeki masasız, `sale_type: "takeaway"` ilə yaradın (POS-un öz takeaway çeki kimi). Masadakı açıq çekə **əlavə etməyin** (`table_id` yoxlaması takeaway-ə aid deyil).
+2. `writeQrOrderToPos` (`qrOrderIntake.js`): takeaway-də çeki masasız, `sale_type: "takeaway"` ilə yaradın (POS-un öz takeaway çeki kimi, `hooks/useCreateOtherOrder.js`). Masadakı açıq çekə **əlavə etməyin** (`table_id` yoxlaması takeaway-ə aid deyil). **Xidmət haqqı tətbiq olunmasın** (`service_value: 0`): QR menyu səbətdə takeaway-də xidmət haqqını göstərmir və hesablamır.
 3. Çekdə və mətbəx çekində müştərinin adını, nömrəsini və `pickupAt` vaxtını (Bakı vaxtı ilə, "14:30") göstərin.
 4. Bildirişdə (`NotificationSidebar`) masa çipi yerinə "Gəlib götürəcək · 14:30" göstərin. İndi `meta.tableName` boş olduğu üçün "Masa seçilməyib" çıxır.
 
 **Yoxlama:**
-- Takeaway sifarişini qəbul edəndə masa pəncərəsi açılmamalı, kassada takeaway çeki yaranmalıdır.
+- Takeaway sifarişini qəbul edəndə masa pəncərəsi açılmamalı, kassada xidmət haqqısız takeaway çeki yaranmalıdır.
 - Mətbəx çekində "Gəlib götürəcək", vaxt və müştəri nömrəsi olmalıdır.
 - Qonağın telefonunda status "qəbul edildi" olmalıdır (`qr:order:status`, əvvəlki kimi).
 
@@ -157,13 +157,14 @@ Zona yalnız qonaq yerini əlavə edəndə yoxlanır. Yer yoxdursa sifariş qəb
    - `customer_name` ← `customer.name + " " + customer.surname`
    - `customer_phone` ← `customer.phone`
    - `customer_address` ← `delivery.address` + `delivery.details`
+   - `service_value` ← `0`: xidmət haqqı tətbiq olunmur (QR menyu səbətdə göstərmir və hesablamır; POS-un öz çatdırılma çeki də belədir, `useCreateOtherOrder.js`)
    Bu sahələri `Check.jsx` və `CustomerReceipt.jsx` artıq oxuyur.
 3. Kuryeri kassir mövcud `CourierModal` ilə təyin edir. Kuryerə ünvanla birlikdə `delivery.mapUrl` də göstərilsə (və ya çekdə QR kimi çap olunsa) yaxşı olar.
 4. Bildirişdə masa çipi yerinə "Çatdırılma · ünvan" göstərin.
 
 **Yoxlama:**
 - Çatdırılma sifarişini qəbul edəndə masa pəncərəsi açılmamalı, çatdırılma çeki yaranmalıdır.
-- Çekdə müştərinin adı, nömrəsi, ünvanı və çatdırılma haqqı olmalıdır, cəmə haqq da daxil olmalıdır.
+- Çekdə müştərinin adı, nömrəsi, ünvanı və çatdırılma haqqı olmalıdır, cəmə haqq da daxil olmalıdır. Xidmət haqqı olmamalıdır.
 - Qonağın telefonunda status "qəbul edildi" olmalıdır.
 
 ---
