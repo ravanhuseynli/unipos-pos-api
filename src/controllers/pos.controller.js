@@ -237,6 +237,7 @@ const getMenuList = async (req, res) => {
                 ac.is_menu_block,
                 ac.is_qr_landing,
                 ac.is_hotel_mode,
+                ac.is_qr_price_choice,
                 ac.next_payment_date,
                 ac.background_img,
                 ac.address,
@@ -401,6 +402,9 @@ const getMenuList = async (req, res) => {
                 is_qr_landing: data[0].is_qr_landing,
                 // Superadmin → otel rejimi. 1 = `/<restoran>` otel qonaq portalı göstərir (GET /api/hotel/:username)
                 is_hotel_mode: data[0].is_hotel_mode,
+                // Superadmin → adi / maya qiymət seçimi. 1 = QR menyu girişdə soruşur; maya seçilsə
+                // hər yerdə yalnız maya qiyməti görünür və sifariş maya ilə hesablanır (qrOrder.service)
+                is_qr_price_choice: data[0].is_qr_price_choice,
                 next_payment_date: data[0].next_payment_date,
                 background_img: data[0].background_img,
                 address: data[0].address,

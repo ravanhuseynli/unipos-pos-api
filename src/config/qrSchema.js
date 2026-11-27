@@ -14,7 +14,7 @@ const customerAccounts = require('../services/customerAccount.service');
  *   - `qr_users.token_version` — şifrə dəyişəndə artır, köhnə tokenlər keçmir (utils/qrUserToken.js)
  *   - `qr_users.account_id` (UNIQUE) — vahid müştəri hesabına (customer_accounts) bağlantı; sonra köhnə
  *     QR hesablarının bir dəfəlik köçürülməsi arxa planda başlayır (services/customerAccount.service.js)
- *   - `profiles.is_qr_order_*`, `profiles.is_qr_landing`, `profiles.is_hotel_mode` — superadmin də eyni sütunları əlavə edir; hansı
+ *   - `profiles.is_qr_order_*`, `profiles.is_qr_landing`, `profiles.is_hotel_mode`, `profiles.is_qr_price_choice` — superadmin də eyni sütunları əlavə edir; hansı
  *     birinci işə düşsə, o yaradır
  *
  * Təkrar işə salmaq təhlükəsizdir. İki server nüsxəsi eyni anda ALTER etsə,
@@ -35,6 +35,9 @@ const PROFILE_COLUMNS = [
     // Otel rejimi — superadmin / admin backend də eyni sütunu yaradır (TINYINT(4), defolt 0).
     // GET /pos/menu bu sütunu SELECT edir: yoxdursa bütün menyular düşərdi, ona görə burada da təmin olunur.
     { name: 'is_hotel_mode', definition: 'TINYINT(4) NOT NULL DEFAULT 0' },
+    // QR menyu girişində qonaq qiyməti seçir: adi / maya (superadmin də eyni tiplə əlavə edir).
+    // GET /pos/menu bu sütunu SELECT edir — yoxdursa bütün menyular düşərdi.
+    { name: 'is_qr_price_choice', definition: 'INT NOT NULL DEFAULT 0' },
     // QR sifarişində radius (services/qrGeo.service.js) — superadmin də eyni tərif ilə əlavə edir.
     // Metr; 0 — yoxlama yoxdur. Restoranın yeri Google Maps linkindən götürülür.
     { name: 'qr_order_radius', definition: 'INT NOT NULL DEFAULT 0' },

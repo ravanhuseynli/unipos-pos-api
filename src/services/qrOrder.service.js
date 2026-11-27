@@ -360,10 +360,15 @@ const normalizeLines = (items) => {
     });
 };
 
-const buildOrderItems = async (profileId, lines) => {
+/**
+ * `costPrices` — restoranda superadmin «adi / maya qiymət seçimi»ni açıb (`is_qr_price_choice`) və qonaq
+ * menyu girişində «maya qiyməti» seçib: maya yazılmış məhsul maya ilə satılır (qonaq menyuda yalnız onu
+ * görüb). Maya 0-dırsa (yazılmayıb) adi qiymət. Açar bağlıdırsa klientin istəyi nəzərə alınmır.
+ */
+const buildOrderItems = async (profileId, lines, { costPrices = false } = {}) => {
     const productIds = [...new Set(lines.map((l) => l.productId))];
     const [products] = await pool.query(
-        `SELECT p.id, p.name, p.price, p.product_type, p.is_hidden_qr, c.is_hidden_qr AS category_hidden_qr
+        `SELECT p.id, p.name, p.price, p.cost_price, p.product_type, p.is_hidden_qr, c.is_hidden_qr AS category_hidden_qr
            FROM products p
            LEFT JOIN categories c ON c.id = p.category_id
           WHERE p.profile_id = ? AND p.id IN (?)`,
@@ -423,7 +428,7 @@ const buildOrderItems = async (profileId, lines) => {
             throw new QrOrderError(400, 'invalid_modifier', `"${product.name}" üçün seçilən əlavə tapılmadı.`);
         }
 
-        const unitPrice = money(product.price);
+        const unitPrice = money(costPrices && Number(product.cost_price) > 0 ? product.cost_price : product.price);
         const modifiersTotal = modifiers.reduce((sum, m) => sum + m.price * m.count, 0);
         return {
             product_id: Number(product.id),
@@ -567,7 +572,8 @@ const createOrder = async ({ body, ip, authHeader }) => {
             : 'Bu masadan çox sifariş göndərildi. Bir az sonra yenidən cəhd edin.');
     }
 
-    const items = await buildOrderItems(profile.id, normalizeLines(body?.items));
+    const costPrices = Number(profile.is_qr_price_choice) === 1 && body?.priceMode === 'cost';
+    const items = await buildOrderItems(profile.id, normalizeLines(body?.items), { costPrices });
     const total = money(items.reduce((sum, i) => sum + i.line_total, 0));
     const deliveryFee = delivery ? deliverySettings(profile).fee : null;
     if (delivery) {
