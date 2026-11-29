@@ -55,8 +55,16 @@ class OtpError extends Error {
     }
 }
 
+/**
+ * Müvəqqəti: WhatsApp nömrəmiz bloklanıb (2026-11-29) — qeydiyyat kodsuz qəbul olunur,
+ * serverin .env-indəki QR_OTP_REQUIRED-dən asılı olmayaraq. Nömrə açılanda `false` edin
+ * (QR front-da `lib/features.js` → WHATSAPP_OTP = true ilə birlikdə).
+ * Şifrə bərpası kodsuz İŞLƏMİR — bu açar ona toxunmur.
+ */
+const WHATSAPP_OTP_PAUSED = true;
+
 /** QR_OTP_REQUIRED=0 — keçid dövrü / bot işləmədikdə qeydiyyat kodsuz da qəbul olunur. */
-const isOtpRequired = () => process.env.QR_OTP_REQUIRED !== '0';
+const isOtpRequired = () => !WHATSAPP_OTP_PAUSED && process.env.QR_OTP_REQUIRED !== '0';
 
 /** QR_OTP_SECRET yoxdursa JWT_SECRET-dən ayrıca açar törədilir (eyni açar iki işdə işlənmir). */
 const otpKey = () => {
