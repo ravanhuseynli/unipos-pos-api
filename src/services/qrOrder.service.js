@@ -3,6 +3,7 @@ const { pool } = require('../config/database');
 const { verifyTableToken, guestTokenFor } = require('../utils/tableToken');
 const { verifyQrUserToken, QrSessionError } = require('../utils/qrUserToken');
 const qrGeo = require('./qrGeo.service');
+const { outOfStockProductIds } = require('./productStock.service');
 
 /**
  * QR-dan masa sifarişi (bax: unipos-new-superadmin/docs/QR_ORDER_SOCKET_PLAN.md).
@@ -375,6 +376,14 @@ const buildOrderItems = async (profileId, lines, { costPrices = false } = {}) =>
         [profileId, productIds]
     );
     const productById = new Map(products.map((p) => [Number(p.id), p]));
+    // Qalığı bitmiş məhsul (R6) — menyudan gizlənir, amma qonağın səbətində köhnə məhsul qala bilər.
+    // Hesab alınmasa sifariş dayandırılmır (menyu kimi) — kassa onsuz da təsdiqləyir.
+    let outOfStock = new Set();
+    try {
+        outOfStock = await outOfStockProductIds(profileId, { productIds });
+    } catch (error) {
+        console.error('[qr-order] out-of-stock:', error.message);
+    }
 
     const [groups] = await pool.query(
         'SELECT id, product_id, name, selection_type, is_required, max_selections FROM product_modifiergroups WHERE profile_id = ? AND product_id IN (?)',
@@ -392,6 +401,9 @@ const buildOrderItems = async (profileId, lines, { costPrices = false } = {}) =>
         const product = productById.get(line.productId);
         if (!product || Number(product.is_hidden_qr) === 1 || Number(product.category_hidden_qr) === 1) {
             throw new QrOrderError(400, 'product_unavailable', 'Səbətdəki məhsullardan biri artıq menyuda yoxdur.');
+        }
+        if (outOfStock.has(Number(product.id))) {
+            throw new QrOrderError(400, 'product_unavailable', `"${product.name}" bitib — səbətdən çıxarın.`);
         }
         if (product.product_type === 'timer') {
             throw new QrOrderError(400, 'product_unavailable', `"${product.name}" QR-dan sifariş edilə bilməz.`);

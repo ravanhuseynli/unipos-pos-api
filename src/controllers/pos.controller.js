@@ -1,5 +1,6 @@
 const { pool } = require('../config/database');
 const { menuColumns, selectList } = require('../config/menuColumns');
+const { outOfStockProductIds } = require('../services/productStock.service');
 
 /**
  * Şəkil fayllarının serverdəki kökü (admin backend `/uploads`-u static verir).
@@ -293,6 +294,20 @@ const getMenuList = async (req, res) => {
             ORDER BY c.id, p.id
         `, [actualProfileId]);
 
+        // Qalığı bitmiş məhsullar («Qalıq bitəndə blokla» açıq olanlar) menyuda göstərilmir (R6).
+        // Hesab alınmasa menyu gizlətməsiz qaytarılır — anbar xətası menyunu bağlamamalıdır.
+        let outOfStock = new Set();
+        if (data.length > 0) {
+            try {
+                outOfStock = await outOfStockProductIds(Number(data[0].profile_id));
+            } catch (error) {
+                console.error('GetMenuList out-of-stock:', error.message);
+            }
+        }
+        // Məhsulu yalnız qalıq səbəbindən boşalan kateqoriya da gizlənir (is_hidden_qr kimi);
+        // əvvəldən məhsulsuz kateqoriya isə əvvəlki kimi qalır
+        const emptiedByStock = new Set();
+
         const menuMap = {};
         // Otel portalı sahələri (sıra, ikon, nişan, hərəkət) yalnız otel rejimində göndərilir; qalan
         // könüllü sahələr yalnız DOLU olanda — menyu cavabı bütün restoranlar üçün şişməsin
@@ -322,6 +337,11 @@ const getMenuList = async (req, res) => {
                     }),
                     products: []
                 };
+            }
+
+            if (pId && menuMap[cId] && outOfStock.has(Number(pId))) {
+                emptiedByStock.add(cId);
+                continue;
             }
 
             if (pId && menuMap[cId]) {
@@ -356,6 +376,9 @@ const getMenuList = async (req, res) => {
             }
         }
 
+        for (const cId of emptiedByStock) {
+            if (menuMap[cId] && menuMap[cId].products.length === 0) delete menuMap[cId];
+        }
         const menu = Object.values(menuMap);
 
         // Üst kateqoriyalar — otel portalının plitələri, menyuda EN/RU ad. Şəkil YALNIZ fayl URL-i:

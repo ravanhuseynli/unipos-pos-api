@@ -99,3 +99,10 @@ DB_HOST=127.0.0.1 DB_PORT=33999 DB_USER=root DB_PASSWORD= DB_NAME=unipos_test PO
 - İndiki POS takeaway/delivery-ni qəbul edəndə masa soruşur və çeki `dine_in` yazır (`qrOrderIntake.js`). POS düzəlməyənə qədər restoranlarda bu açarlar yandırılmamalıdır.
 - `qr_orders.table_id` takeaway/delivery-də 0-dır; limit masasız sifariş kimi IP-yə görədir.
 - Çatdırılma nöqtəsinin koordinatı payload-da saxlanır (kuryer üçün ünvanın bir hissəsidir) — radiusdakı "qonaq restorandadırmı" koordinatından fərqli olaraq.
+
+## Qalığı bitmiş məhsul QR-da gizlənir (2026-12-04, R6)
+
+- Kod: `src/services/productStock.service.js` → `outOfStockProductIds(profileId, { productIds })`; `getMenuList` və `qrOrder.service` `buildOrderItems` çağırır.
+- Hesab admin backend-in `controller/PosAvailabilityController.js` + `InventoryService.resolveBOMToInventoryItems` / `getWarehousesForSaleDeduction` SQL nüsxəsidir. Orada qayda dəyişsə burada da dəyişdirin — test: eyni bazada iki tərəfin nəticəsi müqayisə olunub (eynidir).
+- Admin-in `SALE_BOM_HYDRATE=1` rejimi (kartı filial nüsxəsindən köçürmə) burada YOXDUR — o rejim standart söndürülüdür.
+- Yalnız açarı açıq məhsullar üçün bir neçə sorğu (məhsullar, kartlar BFS, hazır mallar, anbarlar, qalıq cəmi) — açarı açıq məhsul yoxdursa bir sorğu.

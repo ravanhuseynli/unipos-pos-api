@@ -531,6 +531,12 @@ public, max-age=86400`; redirects to the file when `img_file` exists. In hotel m
 
 `GET /pos/menu/:username` products also carry `name_en` / `name_ru` (product name translations) — only when filled.
 
+**Out-of-stock products are omitted** from `GET /pos/menu/:username` (QR menu, tablet app): a product with
+`block_when_out_of_stock = 1` (admin «Qalıq bitəndə blokla») whose warehouse stock cannot make one unit is not returned —
+the same rule as the admin `GET /pos/product-availability` (`reason: "stock"`). A category emptied only by this is omitted
+too. It comes back automatically when stock is positive again; `is_hidden_qr` is not touched. `POST /qr-orders` rejects such
+a product with `400 { code: "product_unavailable" }`. If the stock check fails the menu / order is served without hiding.
+
 **`GET /qr-stories/:username`** — *public, any restaurant (hotel mode not required).* `{ "stories": [ … ] }` with the
 same story shape and filter as `/hotel/:username`. Restaurants have no parent-category page, so a `general_category`
 link is rewritten to its first QR-visible category (`link_type: "category"`), or `none` if it has none. `404 { stories: [] }` — unknown profile.

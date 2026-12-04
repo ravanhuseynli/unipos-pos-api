@@ -106,3 +106,18 @@ heç birini qəbul etməyə bilər.
 | 7 | `qr_delivery_fee`, `qr_delivery_min_order` (₼); minimum serverdə yoxlanır; haqq payload-da `deliveryFee`, `total`-a daxil deyil | POS çekin `delivery_fee`-sinə yazır |
 | 8 | Köhnə POS üçün qeydin əvvəlinə `[GƏLİB GÖTÜRƏCƏK …]` / `[ÇATDIRILMA …]` teqi | POS düzələnə qədər kassir bildirişdən görsün |
 | 9 | POS-da masasız takeaway/delivery çeki — POS developeri (MD 3a, 3b). Düzələnə qədər açarlar yandırılmır | İstifadəçi: "bizim tərəf" QR menyu və QR API |
+
+## R6 — Qalığı bitmiş məhsul QR menyuda gizlənsin (2026-12-04)
+
+**İstək (Rəvan):** məsələn, San Sebastian anbarda bitəndə QR menyuda görünməsin. Admin paneldə məhsulun «Qalıq bitəndə blokla»
+açarı açıq olanda işləsin.
+
+| # | Qərar | Səbəb |
+|---|---|---|
+| 1 | Yalnız `products.block_when_out_of_stock = 1` olan məhsullar gizlənir | İstifadəçi: açar açıq olanda. Anbarı dəqiq aparmayan restoranda menyu boşalmasın |
+| 2 | Gizlətmə menyu oxunanda hesablanır, `is_hidden_qr` yazılmır; qalıq gələndə məhsul özü qayıdır | Əl ilə qoyulan «QR-da gizlət»-ə toxunulmasın; qalıq çox yerdən dəyişir (satış, qaimə, köçürmə, sayım …) — hər birində açar yeniləmək unudula bilərdi |
+| 3 | Hesab admin `PosAvailabilityController` ilə eynidir (satış anbarları, kart, itki, iç-içə məhsul, hazır məhsul malı, `free_count`) | POS-da bloklanan QR-da gizlənsin, POS-da açılan QR-da görünsün |
+| 4 | Kartı və hazır məhsul malı olmayan məhsul, taymerli xidmət gizlənmir | Qiymətləndirilə bilmir — POS da bloklamır |
+| 5 | `GET /pos/menu` (QR Next, köhnə QR menyu, planşet menyusu) gizlədir; yalnız qalıq səbəbindən boşalan kateqoriya da gizlənir | Hamısı qonaq menyusudur |
+| 6 | `POST /qr-orders`: səbətdə bitmiş məhsul → 400 `product_unavailable` («… bitib — səbətdən çıxarın.») | Qonağın səbətində köhnə məhsul qala bilər |
+| 7 | Hesab xətası menyunu və sifarişi dayandırmır (gizlətmə olmadan davam edir) | Anbar xətası menyunu bağlamamalıdır |
