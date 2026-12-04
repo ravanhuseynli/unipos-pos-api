@@ -122,6 +122,12 @@ const deliverySettings = (profile) => ({
 });
 const MAX_ADDRESS = 200;
 const MAX_ADDRESS_DETAILS = 100;
+/**
+ * Qonaq sayı: superadmin `is_qr_guest_count`-i açıbsa QR səbətində qonaq (masaya sifarişdə)
+ * neçə nəfər olduğunu seçir. Bağlıdırsa klientin göndərdiyi say nəzərə alınmır.
+ */
+const guestCountAllowed = (profile, mode) => Boolean(mode) && Number(profile?.is_qr_guest_count) === 1;
+
 const fmtMoney = (value) => money(value).toFixed(2);
 
 /** Çatdırılma ünvanı: mətn məcburidir; telefonun yeri (nöqtə) istəyə bağlı — kuryer üçün xəritə linki */
@@ -234,6 +240,8 @@ const describeTable = async ({ token, username }) => {
         table,
         hall,
         mode,
+        // Səbətdə qonaq sayı soruşulsun (bax: guestCountAllowed)
+        guestCount: guestCountAllowed(profile, mode),
         location: mode ? await qrGeo.describeLocationRule(profile, false) : { required: false, radius: 0 },
         online: await isRestaurantOnline(profile.id),
     };
@@ -259,6 +267,8 @@ const describeRestaurant = async ({ username }) => {
         takeaway: takeawayAllowed(profile, mode),
         // Çatdırılma: { fee, minOrder, radius } və ya null (bax: deliveryAllowed)
         delivery: deliveryAllowed(profile, mode) ? deliverySettings(profile) : null,
+        // Səbətdə qonaq sayı soruşulsun (bax: guestCountAllowed)
+        guestCount: guestCountAllowed(profile, mode),
         location: tableless ? await qrGeo.describeLocationRule(profile, true) : { required: false, radius: 0 },
         online: await isRestaurantOnline(profile.id),
     };
@@ -594,7 +604,8 @@ const createOrder = async ({ body, ip, authHeader }) => {
             throw new QrOrderError(400, 'below_min_order', `Çatdırılma üçün minimum sifariş ${fmtMoney(minOrder)} ₼-dir.`);
         }
     }
-    const guestCount = Number.parseInt(body?.guestCount, 10);
+    // Qonaq sayı yalnız superadmin açıbsa və restoranda oturana (takeaway / çatdırılmada masa yoxdur)
+    const guestCount = guestCountAllowed(profile, mode) && !offsite ? Number.parseInt(body?.guestCount, 10) : NaN;
     const orderUuid = requestedUuid || crypto.randomUUID();
 
     // Yeni POS `orderType`/`pickupAt`-ı oxuyur. Köhnə POS yalnız qeydi göstərir — kassir
@@ -630,6 +641,12 @@ const createOrder = async ({ body, ip, authHeader }) => {
         // Radius yoxlanıbsa qonağın restorana məsafəsi (metr). Koordinatın özü saxlanmır.
         location: place.distance != null ? { distance: place.distance, accuracy: place.accuracy ?? null } : null,
         customer,
+        // Menyu tipi — POS-un `priceMode`-u ilə eyni dəyərlər: `sale` (adi qiymət) | `cost` (maya qiyməti).
+        // `cost` yalnız superadmin «Adi / maya qiymət seçimi» açıqdırsa və qonaq maya seçibsə; onda
+        // `items[].price` də maya ilə hesablanıb. POS sifarişi bu tiplə açır (Maya → defolt taymer).
+        priceMode: costPrices ? 'cost' : 'sale',
+        // Qonaq sayı — superadmin `is_qr_guest_count` açıqdırsa QR səbətində qonaq seçir (istəyə bağlı);
+        // null — seçilməyib və ya açar bağlıdır, POS özü soruşur
         guestCount: Number.isInteger(guestCount) && guestCount > 0 && guestCount < 100 ? guestCount : null,
         note,
         createdAt: new Date().toISOString(),
