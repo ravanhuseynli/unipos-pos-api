@@ -11,6 +11,7 @@
 --
 -- status: pending → delivered → accepted | rejected | failed
 --         pending (15 dəq kassaya çatmadı) → expired
+--         pending | delivered → cancelled (qonaq özü ləğv etdi, kassa təsdiqləməmişdən əvvəl)
 --
 -- İstifadə:
 --   mysql -u root -p beta_unipos < sql/qr_orders.sql

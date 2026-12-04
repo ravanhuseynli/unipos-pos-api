@@ -100,4 +100,23 @@ const getOrder = async (req, res) => {
     }
 };
 
-module.exports = { getTable, getRestaurant, getFreeTables, createOrder, getOrder };
+/**
+ * @desc    Qonaq sifarişini ləğv edir — yalnız kassa hələ təsdiqləməyibsə (pending / delivered).
+ *          Kassalara socket ilə `qr:order:cancel` gedir.
+ * @route   POST /api/qr-orders/:uuid/cancel  { guestToken }
+ * @access  Public (guestToken ilə)
+ */
+const cancelOrder = async (req, res) => {
+    try {
+        const uuid = String(req.params.uuid || '').toLowerCase();
+        if (!verifyGuestToken(uuid, req.body?.guestToken)) {
+            return res.status(404).json({ success: false, code: 'order_not_found', message: 'Sifariş tapılmadı.' });
+        }
+        const order = await qrOrders.cancelOrder(uuid);
+        res.json({ success: true, data: order });
+    } catch (error) {
+        handleError(res, error, 'QR order cancel');
+    }
+};
+
+module.exports = { getTable, getRestaurant, getFreeTables, createOrder, getOrder, cancelOrder };

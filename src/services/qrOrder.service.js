@@ -31,8 +31,12 @@ const STATUS = {
     REJECTED: 'rejected',   // ofisiant rədd etdi
     FAILED: 'failed',       // kassa yaza bilmədi
     EXPIRED: 'expired',     // kassa vaxtında qoşulmadı
+    CANCELLED: 'cancelled', // qonaq özü ləğv etdi (kassa təsdiqləməmişdən əvvəl)
 };
-const FINAL_STATUSES = new Set([STATUS.ACCEPTED, STATUS.REJECTED, STATUS.FAILED, STATUS.EXPIRED]);
+const FINAL_STATUSES = new Set([STATUS.ACCEPTED, STATUS.REJECTED, STATUS.FAILED, STATUS.EXPIRED, STATUS.CANCELLED]);
+// Qonaq yalnız kassa hələ təsdiqləməyibsə ləğv edə bilər
+const CANCELLABLE_STATUSES = [STATUS.PENDING, STATUS.DELIVERED];
+const CANCEL_REASON = 'Qonaq sifarişi ləğv etdi';
 
 const PENDING_TTL_MINUTES = 15;
 const ACK_TIMEOUT_MS = 10000;
@@ -474,6 +478,8 @@ const toPublicOrder = (row) => ({
     status: row.status,
     reason: row.reason || null,
     checkId: row.check_id ? Number(row.check_id) : null,
+    // Qonaq hələ ləğv edə bilərmi (kassa təsdiqləməyib)
+    cancellable: CANCELLABLE_STATUSES.includes(row.status),
     total: money(row.total),
     createdAt: row.created_at,
 });
@@ -695,8 +701,52 @@ const deliverOrder = async (row) => {
         'UPDATE qr_orders SET status = ?, delivered_at = NOW() WHERE uuid = ? AND status = ?',
         [STATUS.DELIVERED, row.uuid, STATUS.PENDING]
     );
-    if (result.affectedRows) notifyGuest(await findOrder(row.uuid));
+    if (result.affectedRows) {
+        notifyGuest(await findOrder(row.uuid));
+    } else {
+        // Göndərmə zamanı qonaq ləğv edibsə — kassa sifarişi artıq alıb, ona ayrıca bildirilir
+        const current = await findOrder(row.uuid);
+        if (current?.status === STATUS.CANCELLED) socket.emit('qr:order:cancel', cancelPayload(current));
+    }
     return true;
+};
+
+const cancelPayload = (row) => ({
+    orderUuid: row.uuid,
+    profileId: Number(row.profile_id),
+    reason: row.reason || CANCEL_REASON,
+    cancelledAt: row.resolved_at ? new Date(row.resolved_at).toISOString() : new Date().toISOString(),
+});
+
+/**
+ * Qonaq sifarişi ləğv edir — yalnız kassa hələ təsdiqləməyibsə (`pending` / `delivered`).
+ * Yeniləmə şərtlidir (WHERE status IN ...): kassanın təsdiqi ilə eyni anda gəlsə, hansı
+ * birinci yazılıbsa o qalır; ikinci tərəf `already_final` alır.
+ * Kassalara `qr:order:cancel` restoranın BÜTÜN kassalarına gedir (bildiriş siyahısı hər
+ * kassada ola bilər); kassa sifarişi tanımırsa sadəcə nəzərə almır.
+ */
+const cancelOrder = async (orderUuid) => {
+    const uuid = String(orderUuid || '').toLowerCase();
+    const row = await findOrder(uuid);
+    if (!row) throw new QrOrderError(404, 'order_not_found', 'Sifariş tapılmadı.');
+    if (row.status === STATUS.CANCELLED) return toPublicOrder(row); // təkrar basılma
+
+    const [result] = await pool.execute(
+        `UPDATE qr_orders SET status = ?, reason = ?, resolved_at = NOW()
+          WHERE uuid = ? AND status IN (?, ?)`,
+        [STATUS.CANCELLED, CANCEL_REASON, uuid, ...CANCELLABLE_STATUSES]
+    );
+    const current = await findOrder(uuid);
+    if (!result.affectedRows) {
+        if (current?.status === STATUS.CANCELLED) return toPublicOrder(current);
+        throw current?.status === STATUS.ACCEPTED
+            ? new QrOrderError(409, 'order_already_accepted', 'Sifariş artıq təsdiqlənib — ləğv etmək üçün ofisiantla əlaqə saxlayın.')
+            : new QrOrderError(409, 'order_not_cancellable', 'Bu sifarişi artıq ləğv etmək olmur.');
+    }
+
+    if (posNsp) posNsp.to(restaurantRoom(current.profile_id)).emit('qr:order:cancel', cancelPayload(current));
+    notifyGuest(current);
+    return toPublicOrder(current);
 };
 
 /** Kassa qoşulanda: vaxtı keçməmiş, hələ çatdırılmamış sifarişləri göndərir */
@@ -773,6 +823,7 @@ module.exports = {
     describeRestaurant,
     listFreeTables,
     createOrder,
+    cancelOrder,
     flushPending,
     applyPosStatus,
     expirePending,
