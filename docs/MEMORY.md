@@ -106,3 +106,4 @@ DB_HOST=127.0.0.1 DB_PORT=33999 DB_USER=root DB_PASSWORD= DB_NAME=unipos_test PO
 - Hesab admin backend-in `controller/PosAvailabilityController.js` + `InventoryService.resolveBOMToInventoryItems` / `getWarehousesForSaleDeduction` SQL nüsxəsidir. Orada qayda dəyişsə burada da dəyişdirin — test: eyni bazada iki tərəfin nəticəsi müqayisə olunub (eynidir).
 - Admin-in `SALE_BOM_HYDRATE=1` rejimi (kartı filial nüsxəsindən köçürmə) burada YOXDUR — o rejim standart söndürülüdür.
 - Yalnız açarı açıq məhsullar üçün bir neçə sorğu (məhsullar, kartlar BFS, hazır mallar, anbarlar, qalıq cəmi) — açarı açıq məhsul yoxdursa bir sorğu.
+- Sürət: `product_bom.product_id` və `inventory_items.product_id` indeksi lazımdır (`sql/stock_indexes.sql`). Ölçü (500 min kart, 200 min mal, 40 açarlı məhsul): indekssiz +~210 ms, indekslə +~4 ms; açarsız restoran +~1 ms.
