@@ -128,7 +128,8 @@ const MAX_ADDRESS = 200;
 const MAX_ADDRESS_DETAILS = 100;
 /**
  * Qonaq sayı: superadmin `is_qr_guest_count`-i açıbsa QR səbətində qonaq (masaya sifarişdə)
- * neçə nəfər olduğunu seçir. Bağlıdırsa klientin göndərdiyi say nəzərə alınmır.
+ * neçə nəfər olduğunu seçməlidir — MƏCBURİDİR (1–99). Bağlıdırsa klientin göndərdiyi say nəzərə alınmır.
+ * Rejimdən (manual / direct) asılı deyil; takeaway / çatdırılmada soruşulmur.
  */
 const guestCountAllowed = (profile, mode) => Boolean(mode) && Number(profile?.is_qr_guest_count) === 1;
 
@@ -548,6 +549,13 @@ const createOrder = async ({ body, ip, authHeader }) => {
         else deliveryInfo = await resolveDelivery(profile, body?.delivery);
     }
 
+    // Qonaq sayı — superadmin açıbsa restoranda oturan üçün məcburidir (bax: guestCountAllowed)
+    const askGuests = guestCountAllowed(profile, mode) && !offsite;
+    const guestCount = askGuests ? Number.parseInt(body?.guestCount, 10) : null;
+    if (askGuests && !(Number.isInteger(guestCount) && guestCount > 0 && guestCount < 100)) {
+        throw new QrOrderError(400, 'guest_count_required', 'Neçə nəfər olduğunuzu seçin.');
+    }
+
     // Təkrar göndəriş (iki dəfə basılma, şəbəkə kəsilməsi) eyni uuid ilə gəlir
     const requestedUuid = typeof body?.orderUuid === 'string' && UUID_RE.test(body.orderUuid)
         ? body.orderUuid.toLowerCase()
@@ -610,8 +618,6 @@ const createOrder = async ({ body, ip, authHeader }) => {
             throw new QrOrderError(400, 'below_min_order', `Çatdırılma üçün minimum sifariş ${fmtMoney(minOrder)} ₼-dir.`);
         }
     }
-    // Qonaq sayı yalnız superadmin açıbsa və restoranda oturana (takeaway / çatdırılmada masa yoxdur)
-    const guestCount = guestCountAllowed(profile, mode) && !offsite ? Number.parseInt(body?.guestCount, 10) : NaN;
     const orderUuid = requestedUuid || crypto.randomUUID();
 
     // Yeni POS `orderType`/`pickupAt`-ı oxuyur. Köhnə POS yalnız qeydi göstərir — kassir
@@ -651,9 +657,9 @@ const createOrder = async ({ body, ip, authHeader }) => {
         // `cost` yalnız superadmin «Adi / maya qiymət seçimi» açıqdırsa və qonaq maya seçibsə; onda
         // `items[].price` də maya ilə hesablanıb. POS sifarişi bu tiplə açır (Maya → defolt taymer).
         priceMode: costPrices ? 'cost' : 'sale',
-        // Qonaq sayı — superadmin `is_qr_guest_count` açıqdırsa QR səbətində qonaq seçir (istəyə bağlı);
-        // null — seçilməyib və ya açar bağlıdır, POS özü soruşur
-        guestCount: Number.isInteger(guestCount) && guestCount > 0 && guestCount < 100 ? guestCount : null,
+        // Qonaq sayı — superadmin `is_qr_guest_count` açıqdırsa restoranda oturan üçün HƏMİŞƏ doludur (1–99);
+        // null — açar bağlıdır və ya takeaway / çatdırılma, POS özü soruşur
+        guestCount,
         note,
         createdAt: new Date().toISOString(),
         items,
