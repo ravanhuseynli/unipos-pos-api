@@ -152,4 +152,5 @@ const getHotelPortal = async (req, res) => {
     }
 };
 
-module.exports = { getHotelPortal, getQrStories };
+// tr / image / queryOrEmpty — info sayt controller-i də istifadə edir (infoSite.controller.js)
+module.exports = { getHotelPortal, getQrStories, tr, image, queryOrEmpty };

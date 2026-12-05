@@ -30,6 +30,8 @@ router.use('/hotel', hotelRoutes);
 router.use('/qr-game', qrGameRoutes);
 // QR story-ləri — bütün restoranlar (açıq, yalnız oxuyur)
 router.get('/qr-stories/:username', require('../controllers/hotel.controller').getQrStories);
+// Məlumat saytı (Büzeyir) — slotlara görə şəkil / video (açıq, yalnız oxuyur)
+router.get('/info-site/:username', require('../controllers/infoSite.controller').getInfoSite);
 
 // Health check
 router.get('/health', (req, res) => {
