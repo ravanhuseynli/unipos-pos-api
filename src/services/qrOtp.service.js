@@ -58,8 +58,8 @@ class OtpError extends Error {
 /**
  * WhatsApp nömrəsi bloklananda `true` edin: qeydiyyat serverin .env-indəki
  * QR_OTP_REQUIRED-dən asılı olmayaraq kodsuz qəbul olunur (QR front-da
- * `lib/features.js` → WHATSAPP_OTP = false ilə birlikdə). 2026-11-29 – 2026-12-04 və 2026-12-05-dən
- * arası belə idi. Şifrə bərpası kodsuz İŞLƏMİR — bu açar ona toxunmur.
+ * `lib/features.js` → WHATSAPP_OTP = false ilə birlikdə). Söndürülüb: 2026-11-29 – 2026-12-04,
+ * yenidən 2026-12-05-dən. Şifrə bərpası kodsuz İŞLƏMİR — bu açar ona toxunmur.
  */
 const WHATSAPP_OTP_PAUSED = true;
 
