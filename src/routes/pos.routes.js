@@ -26,6 +26,7 @@ const {
     updateMaxChecks,
     getLegacyImage
 } = require('../controllers/pos.controller');
+const { getRestoreOrders } = require('../controllers/restore.controller');
 
 const {
     posAuth,
@@ -61,6 +62,7 @@ router.get('/table-groups/:profileId', getTableGroups);
 router.get('/tables/:profileId', getTables);
 router.get('/waiters/:profileId', getWaitersList);
 router.get('/max-checks/:profileId', getMaxChecks);
+router.get('/restore/orders', getRestoreOrders);
 
 // POST routes
 router.post('/waiters-auth', waitersAuth);

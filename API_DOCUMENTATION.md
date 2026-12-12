@@ -475,6 +475,14 @@ Retrieve all currently open/active orders for a profile.
 - **Method**: `POST`
 - **Request Body**: `{ "profileId": 1 }`
 
+#### Restore Orders (terminal recovery)
+Used when the master terminal fails: the new master pulls orders already synced to the cloud into its local DB.
+- **URL**: `/pos/restore/orders`
+- **Method**: `GET`
+- **Auth**: POS session token, or `x-pos-username` / `x-pos-password` headers (required even in compat mode).
+- **Query**: `profile_id`, `open` (`1` = all open orders regardless of date, default), `from` / `to` (ISO timestamps, UTC compare on `start_date`, max 93 days), `after_id` (cursor, default `0`).
+- **Response**: `{ "success": true, "data": [ { ...order, "items": [ { ...item, "modifiers": [] } ], "payments": [], "logs": [] } ], "next_after_id": 123 | null }` — 100 orders per page; deleted orders/items are included with `deleted_at`.
+
 ### 6.5 Reviews
 - **Create**: `POST /pos/reviews` - Body: `{ "business": "admin_user", "rating": 5, "comment": "Great!" }`
 - **List**: `GET /pos/reviews/:id` (id is profile id)
