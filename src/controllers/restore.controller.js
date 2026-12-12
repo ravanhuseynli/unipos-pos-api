@@ -66,7 +66,10 @@ const resolveProfileId = async (req) => {
 
 /**
  * @desc    Bərpa üçün çeklər (sətirlər, modifikatorlar, ödənişlər, loglar ilə), səhifə-səhifə
- * @route   GET /api/pos/restore/orders?open=1&from=ISO&to=ISO&after_id=0
+ * @route   GET /api/pos/restore/orders?open=1&closed=1&deleted=1&from=ISO&to=ISO&after_id=0
+ *
+ * `closed` / `deleted` göndərilməyibsə (ilk versiyanın klienti) aralıqdakı bütün çeklər qaytarılır.
+ * Silinmiş çek: `deleted_at` dolu və ya `status = 3` (POS silinəndə hər ikisini yazır, köhnə sətirlərdə biri ola bilər).
  */
 const getRestoreOrders = async (req, res) => {
     try {
@@ -80,6 +83,9 @@ const getRestoreOrders = async (req, res) => {
         }
 
         const includeOpen = String(req.query.open ?? '1') !== '0';
+        const legacyRange = req.query.closed === undefined && req.query.deleted === undefined;
+        const includeClosed = legacyRange || String(req.query.closed) === '1';
+        const includeDeleted = legacyRange || String(req.query.deleted) === '1';
         const from = parseDate(req.query.from);
         const to = parseDate(req.query.to);
         if ((from && !to) || (!from && to) || (from && to && from >= to)) {
@@ -88,6 +94,9 @@ const getRestoreOrders = async (req, res) => {
         if (from && to && to - from > MAX_RANGE_MS) {
             return res.status(400).json({ success: false, error: 'Tarix aralığı 3 aydan çox ola bilməz' });
         }
+        if ((includeClosed || includeDeleted) && !legacyRange && !from) {
+            return res.status(400).json({ success: false, error: 'invalid_range' });
+        }
         if (!includeOpen && !from) {
             return res.status(400).json({ success: false, error: 'nothing_selected' });
         }
@@ -95,9 +104,16 @@ const getRestoreOrders = async (req, res) => {
         const scopes = [];
         const params = [profileId, Number(req.query.after_id) || 0];
         if (includeOpen) scopes.push('(o.status = 1 AND o.deleted_at IS NULL)');
-        if (from) {
-            scopes.push('(o.start_date >= ? AND o.start_date < ?)');
+        if (from && (includeClosed || includeDeleted)) {
+            const isDeleted = '(o.deleted_at IS NOT NULL OR o.status = 3)';
+            const kinds = [];
+            if (includeClosed) kinds.push(`(NOT ${isDeleted} AND o.status <> 1)`);
+            if (includeDeleted) kinds.push(isDeleted);
+            scopes.push(`(o.start_date >= ? AND o.start_date < ? AND (${kinds.join(' OR ')}))`);
             params.push(toUtcSql(from), toUtcSql(to));
+        }
+        if (!scopes.length) {
+            return res.status(400).json({ success: false, error: 'nothing_selected' });
         }
 
         const [orders] = await pool.query(

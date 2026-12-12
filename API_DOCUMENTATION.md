@@ -480,7 +480,7 @@ Used when the master terminal fails: the new master pulls orders already synced 
 - **URL**: `/pos/restore/orders`
 - **Method**: `GET`
 - **Auth**: POS session token, or `x-pos-username` / `x-pos-password` headers (required even in compat mode).
-- **Query**: `profile_id`, `open` (`1` = all open orders regardless of date, default), `from` / `to` (ISO timestamps, UTC compare on `start_date`, max 93 days), `after_id` (cursor, default `0`).
+- **Query**: `profile_id`, `open` (`1` = all open orders regardless of date, default), `closed` (`1` = closed orders in range), `deleted` (`1` = deleted orders in range: `deleted_at` set or `status = 3`; if neither `closed` nor `deleted` is sent, every order in range is returned), `from` / `to` (ISO timestamps, UTC compare on `start_date`, max 93 days), `after_id` (cursor, default `0`).
 - **Response**: `{ "success": true, "data": [ { ...order, "items": [ { ...item, "modifiers": [] } ], "payments": [], "logs": [] } ], "next_after_id": 123 | null }` — 100 orders per page; deleted orders/items are included with `deleted_at`.
 
 ### 6.5 Reviews
