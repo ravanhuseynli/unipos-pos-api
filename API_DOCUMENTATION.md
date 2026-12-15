@@ -558,8 +558,8 @@ Stories are returned only when active, with an image, and today (Asia/Baku) is w
 **`GET /qr-branches/:username`** — *public, read-only* (numeric id also accepted). Lists every branch of the restaurant
 network the profile belongs to, for the master QR page `qr.unipos.tech/filiallar/<username>`. The network is the main
 restaurant (`parent_id` empty) plus all profiles with `parent_id = main` — any member's username returns the same list.
-`is_branch_sync` is ignored (it is about menu data sync, not visibility). Warehouse profiles (`is_warehouse = 1`) are
-excluded. Branches with a closed menu are still returned; the QR app marks them as unavailable.
+`is_branch_sync` and `is_warehouse` (a module flag, not "this profile is a warehouse") are ignored. Branches with a
+closed menu are still returned; the QR app marks them as unavailable.
 
 ```json
 {

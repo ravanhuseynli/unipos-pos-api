@@ -11,8 +11,9 @@ const { toImageValue } = require('./pos.controller');
  * üzvünün username-i ola bilər — nəticə eynidir. Filial sinxronu (`is_branch_sync`) burada rol oynamır:
  * o, menyu datasının köçürülməsinə aiddir, qonağın hansı menyuları görə biləcəyinə yox.
  *
- * Anbar profilləri (`is_warehouse = 1`) siyahıya düşmür — onların menyusu yoxdur. Menyusu bağlı
- * filiallar (is_menu / is_menu_block / ödəniş) isə qaytarılır: QR front onları «müvəqqəti bağlıdır» kimi
+ * `is_warehouse` «anbar modulu açıqdır» bayrağıdır, «bu profil anbardır» DEYİL — onunla süzmək
+ * anbar modulu olan bütün restoranları siyahıdan atırdı (2026-12-16, ilk deploy-da tutuldu).
+ * Menyusu bağlı filiallar (is_menu / is_menu_block / ödəniş) qaytarılır: QR front onları «müvəqqəti bağlıdır» kimi
  * göstərir, ödəniş qaydası (Bakı günü) orada `lib/api.js`-dəki isPaymentDue ilə eynidir.
  */
 
@@ -56,7 +57,7 @@ const getQrBranches = async (req, res) => {
         const rootId = Number(base.parent_id) > 0 ? Number(base.parent_id) : Number(base.id);
         const [rows] = await pool.execute(
             `SELECT id, parent_id, username, restaurant_name, logo, background_img, address, phone,
-                    open_hours, is_menu, is_menu_block, next_payment_date, is_hotel_mode, is_warehouse,
+                    open_hours, is_menu, is_menu_block, next_payment_date, is_hotel_mode,
                     theme, menu_style
                FROM profiles
               WHERE id = ? OR parent_id = ?`,
@@ -68,7 +69,7 @@ const getQrBranches = async (req, res) => {
         const root = rows.find((r) => Number(r.id) === rootId) || rows.find((r) => Number(r.id) === Number(base.id));
 
         const branches = rows
-            .filter((r) => Number(r.is_warehouse) !== 1 && String(r.username || '').trim())
+            .filter((r) => String(r.username || '').trim())
             .map((r) => ({
                 id: r.id,
                 username: String(r.username).trim(),

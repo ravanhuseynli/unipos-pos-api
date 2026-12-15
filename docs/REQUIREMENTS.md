@@ -131,5 +131,5 @@ açarı açıq olanda işləsin.
 | 1 | Link `qr.unipos.tech/filiallar/<username>` — qonaq filialı seçir, filialın adi QR-ı açılır (`/<filial>`) | Hər filialın öz menyusu, səbəti, sifarişi var; master QR yalnız seçim səhifəsidir |
 | 2 | Şəbəkə admin backend kimi: ana restoran + `parent_id = ana`. Linkdə şəbəkənin istənilən üzvü ola bilər | Filial admini də eyni QR-ı çap edə bilsin |
 | 3 | `is_branch_sync` nəzərə alınmır | O, menyu datasının köçürülməsinə aiddir, qonağın görə biləcəyi filiallara yox |
-| 4 | Anbar profilləri (`is_warehouse = 1`) siyahıda yoxdur; menyusu bağlı filial «müvəqqəti bağlıdır» kimi qalır, keçid vermir | Qonaq öz filialını axtarır — yoxa çıxsa çaşar |
+| 4 | Menyusu bağlı filial «müvəqqəti bağlıdır» kimi qalır, keçid vermir. `is_warehouse`-a baxılmır — o, anbar **modulu** bayrağıdır | Qonaq öz filialını axtarır — yoxa çıxsa çaşar |
 | 5 | Şəbəkədə tək filial varsa QR birbaşa onun menyusunu açır | Seçim mənasızdır |
