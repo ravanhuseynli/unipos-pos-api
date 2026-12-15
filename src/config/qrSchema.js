@@ -53,6 +53,9 @@ const PROFILE_COLUMNS = [
     { name: 'qr_delivery_radius', definition: 'INT NOT NULL DEFAULT 0' },
     { name: 'qr_delivery_fee', definition: 'DECIMAL(10,2) NOT NULL DEFAULT 0' },
     { name: 'qr_delivery_min_order', definition: 'DECIMAL(10,2) NOT NULL DEFAULT 0' },
+    // Master QR (GET /qr-branches) — filial siyahıda görünsünmü. Admin panel «QR kodlar › Bütün filiallar»
+    // idarə edir, admin backend də eyni tiplə əlavə edir. Standart açıq; yeganə gizlətmə şərti budur.
+    { name: 'is_qr_network_visible', definition: 'TINYINT(1) NOT NULL DEFAULT 1' },
 ];
 
 // `sql/qr_orders.sql`-ə sonradan əlavə olunan sütunlar — köhnə cədvəldə də olsun

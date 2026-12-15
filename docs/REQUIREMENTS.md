@@ -133,3 +133,4 @@ açarı açıq olanda işləsin.
 | 3 | `is_branch_sync` nəzərə alınmır | O, menyu datasının köçürülməsinə aiddir, qonağın görə biləcəyi filiallara yox |
 | 4 | Menyusu bağlı filial «müvəqqəti bağlıdır» kimi qalır, keçid vermir. `is_warehouse`-a baxılmır — o, anbar **modulu** bayrağıdır | Qonaq öz filialını axtarır — yoxa çıxsa çaşar |
 | 5 | Şəbəkədə tək filial varsa QR birbaşa onun menyusunu açır | Seçim mənasızdır |
+| 6 | Filialı siyahıdan yalnız admin gizlədir: `profiles.is_qr_network_visible` (defolt 1), «QR kodlar › Bütün filiallar»da hər filial üçün açar. Kodda başqa gizlətmə şərti yoxdur | İstifadəçi: «filialı gizlədib açmaq admindən olsun, özün gizləmə şərti yazma» |
