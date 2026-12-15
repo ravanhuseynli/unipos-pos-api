@@ -32,6 +32,8 @@ router.use('/qr-game', qrGameRoutes);
 router.get('/qr-stories/:username', require('../controllers/hotel.controller').getQrStories);
 // Məlumat saytı (Büzeyir) — slotlara görə şəkil / video (açıq, yalnız oxuyur)
 router.get('/info-site/:username', require('../controllers/infoSite.controller').getInfoSite);
+// Master QR — şəbəkənin bütün filialları (qr.unipos.tech/filiallar/<username>; açıq, yalnız oxuyur)
+router.get('/qr-branches/:username', require('../controllers/qrBranches.controller').getQrBranches);
 
 // Health check
 router.get('/health', (req, res) => {

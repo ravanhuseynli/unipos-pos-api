@@ -553,6 +553,31 @@ Stories are returned only when active, with an image, and today (Asia/Baku) is w
 `starts_on`–`ends_on` (empty = open). Hero texts are the hotel's own data. Empty
 `instagram`/`facebook`/`tiktok` → the QR app uses the profile's value.
 
+### 6.7 Restaurant network branches — master QR (public)
+
+**`GET /qr-branches/:username`** — *public, read-only* (numeric id also accepted). Lists every branch of the restaurant
+network the profile belongs to, for the master QR page `qr.unipos.tech/filiallar/<username>`. The network is the main
+restaurant (`parent_id` empty) plus all profiles with `parent_id = main` — any member's username returns the same list.
+`is_branch_sync` is ignored (it is about menu data sync, not visibility). Warehouse profiles (`is_warehouse = 1`) are
+excluded. Branches with a closed menu are still returned; the QR app marks them as unavailable.
+
+```json
+{
+  "ok": true,
+  "network": { "id": 101, "username": "dadli_ocaq", "name": "Dadlı Ocaq", "logo": null, "theme": "terrakota", "menu_style": "yumsaq" },
+  "branches": [
+    {
+      "id": 101, "username": "dadli_ocaq", "name": "Dadlı Ocaq", "is_main": true,
+      "logo": null, "background_img": null, "address": "Bakı, Nizami küç. 12", "phone": null, "open_hours": "09:00 – 23:00",
+      "is_menu": 1, "is_menu_block": 0, "next_payment_date": "2027-05-31T20:00:00.000Z", "is_hotel_mode": 0
+    }
+  ]
+}
+```
+
+Main restaurant first, the rest by name. `logo` — URL, or a `data:` URI only if ≤ 200 KB (else `null`);
+`background_img` — URL only (base64 backgrounds are dropped). `404 { ok: false }` — unknown profile.
+
 ---
 
 ## 7. Order Endpoints

@@ -121,3 +121,15 @@ açarı açıq olanda işləsin.
 | 5 | `GET /pos/menu` (QR Next, köhnə QR menyu, planşet menyusu) gizlədir; yalnız qalıq səbəbindən boşalan kateqoriya da gizlənir | Hamısı qonaq menyusudur |
 | 6 | `POST /qr-orders`: səbətdə bitmiş məhsul → 400 `product_unavailable` («… bitib — səbətdən çıxarın.») | Qonağın səbətində köhnə məhsul qala bilər |
 | 7 | Hesab xətası menyunu və sifarişi dayandırmır (gizlətmə olmadan davam edir) | Anbar xətası menyunu bağlamamalıdır |
+
+## R7 — Master QR: şəbəkənin bütün filiallarının menyusu (2026-12-15)
+
+**İstək (Rəvan):** restoranın panelində master QR olsun; skan edəndə müştəri restoranın bütün filiallarının menyularına girə bilsin.
+
+| # | Qərar | Səbəb |
+|---|---|---|
+| 1 | Link `qr.unipos.tech/filiallar/<username>` — qonaq filialı seçir, filialın adi QR-ı açılır (`/<filial>`) | Hər filialın öz menyusu, səbəti, sifarişi var; master QR yalnız seçim səhifəsidir |
+| 2 | Şəbəkə admin backend kimi: ana restoran + `parent_id = ana`. Linkdə şəbəkənin istənilən üzvü ola bilər | Filial admini də eyni QR-ı çap edə bilsin |
+| 3 | `is_branch_sync` nəzərə alınmır | O, menyu datasının köçürülməsinə aiddir, qonağın görə biləcəyi filiallara yox |
+| 4 | Anbar profilləri (`is_warehouse = 1`) siyahıda yoxdur; menyusu bağlı filial «müvəqqəti bağlıdır» kimi qalır, keçid vermir | Qonaq öz filialını axtarır — yoxa çıxsa çaşar |
+| 5 | Şəbəkədə tək filial varsa QR birbaşa onun menyusunu açır | Seçim mənasızdır |
