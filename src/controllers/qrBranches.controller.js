@@ -58,7 +58,7 @@ const getQrBranches = async (req, res) => {
         const [rows] = await pool.execute(
             `SELECT id, parent_id, username, restaurant_name, logo, background_img, address, phone,
                     open_hours, is_menu, is_menu_block, next_payment_date, is_hotel_mode, is_qr_network_visible,
-                    theme, menu_style
+                    theme, menu_style, qr_network_title
                FROM profiles
               WHERE id = ? OR parent_id = ?`,
             [rootId, rootId]
@@ -94,7 +94,8 @@ const getQrBranches = async (req, res) => {
                 ? {
                     id: root.id,
                     username: String(root.username || '').trim(),
-                    name: root.restaurant_name || null,
+                    // Admin «Siyahının başlığı» (qr_network_title) → yoxdursa ana profilin adı
+                    name: String(root.qr_network_title || '').trim() || root.restaurant_name || null,
                     logo: logoValue(root.logo),
                     theme: root.theme || null,
                     menu_style: root.menu_style || null,

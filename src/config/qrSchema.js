@@ -56,6 +56,9 @@ const PROFILE_COLUMNS = [
     // Master QR (GET /qr-branches) — filial siyahıda görünsünmü. Admin panel «QR kodlar › Bütün filiallar»
     // idarə edir, admin backend də eyni tiplə əlavə edir. Standart açıq; yeganə gizlətmə şərti budur.
     { name: 'is_qr_network_visible', definition: 'TINYINT(1) NOT NULL DEFAULT 1' },
+    // Master QR siyahısının başlığı — ana profildə saxlanır, admin yazır. Boşdursa ana profilin adı.
+    // (Ana profil çox vaxt «İstehsalat» / ofisdir — onun adı qonağa brend kimi görünməməlidir.)
+    { name: 'qr_network_title', definition: 'VARCHAR(120) NULL DEFAULT NULL' },
 ];
 
 // `sql/qr_orders.sql`-ə sonradan əlavə olunan sütunlar — köhnə cədvəldə də olsun
