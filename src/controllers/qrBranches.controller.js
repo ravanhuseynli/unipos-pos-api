@@ -37,7 +37,7 @@ function backgroundValue(v) {
 
 /**
  * @desc    Şəbəkənin filialları (master QR)
- * @route   GET /api/qr-branches/:username   (rəqəmli id də qəbul olunur)
+ * @route   GET /api/qr-branches/:username   (rəqəmli id və ana profilin `qr_network_slug`-u da qəbul olunur)
  * Cavab: { ok, network: { id, username, name, logo, theme, menu_style }, branches: [...] }
  * Profil yoxdursa → 404 { ok:false }.
  */
@@ -47,11 +47,21 @@ const getQrBranches = async (req, res) => {
         if (!key) return res.status(400).json({ ok: false, message: 'username tələb olunur' });
 
         const byId = /^\d+$/.test(key);
-        const [found] = await pool.execute(
-            `SELECT id, parent_id FROM profiles WHERE ${byId ? 'id' : 'username'} = ? LIMIT 1`,
-            [byId ? Number(key) : key]
-        );
-        const base = found[0];
+        // Əvvəl admin «Linkin sonu» (qr_network_slug, ana profildə), sonra username / id. Slug yazılanda admin
+        // onun mövcud username ilə üst-üstə düşməsinə icazə vermir — username linkləri pozulmur. Slug-un üstün
+        // olması isə sonradan eyni username-li restoran yaradılsa çap olunmuş master QR-ı qoruyur.
+        let base = null;
+        if (!byId) {
+            const [bySlug] = await pool.execute('SELECT id, parent_id FROM profiles WHERE qr_network_slug = ? LIMIT 1', [key]);
+            base = bySlug[0];
+        }
+        if (!base) {
+            const [found] = await pool.execute(
+                `SELECT id, parent_id FROM profiles WHERE ${byId ? 'id' : 'username'} = ? LIMIT 1`,
+                [byId ? Number(key) : key]
+            );
+            base = found[0];
+        }
         if (!base) return res.status(404).json({ ok: false });
 
         const rootId = Number(base.parent_id) > 0 ? Number(base.parent_id) : Number(base.id);

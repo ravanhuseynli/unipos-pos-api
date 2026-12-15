@@ -555,7 +555,9 @@ Stories are returned only when active, with an image, and today (Asia/Baku) is w
 
 ### 6.7 Restaurant network branches — master QR (public)
 
-**`GET /qr-branches/:username`** — *public, read-only* (numeric id also accepted). Lists every branch of the restaurant
+**`GET /qr-branches/:username`** — *public, read-only* (numeric id and the main profile's `qr_network_slug` — the
+admin-set link ending, e.g. `/filiallar/caribbean` — also accepted; the slug is checked first, and the admin never
+lets a slug equal an existing username). Lists every branch of the restaurant
 network the profile belongs to, for the master QR page `qr.unipos.tech/filiallar/<username>`. The network is the main
 restaurant (`parent_id` empty) plus all profiles with `parent_id = main` — any member's username returns the same list.
 The only thing that hides a branch is `profiles.is_qr_network_visible = 0` (default 1), toggled in the admin panel

@@ -65,3 +65,4 @@ Hər addım və commit bura yazılır (ən yenisi aşağıda).
 | 2026-12-16 | Canlıda `qr-branches/samliqhamam` boş siyahı qaytardı: `is_warehouse` «anbar modulu açıqdır» bayrağıdır (admin `adminAuth` modul bayraqları), «profil anbardır» deyil — süzgəc anbar modulu olan restoranları atırdı. Süzgəc çıxarıldı | — |
 | 2026-12-16 | Filialın master QR-da görünüşü admindən: `profiles.is_qr_network_visible` (qrSchema, defolt 1); `/qr-branches` yalnız ona görə süzür. Admin backend `GET/PUT /profiles/:id/qr-network` | — |
 | 2026-12-16 | Master QR başlığı admindən: `profiles.qr_network_title` (ana profil, qrSchema), `/qr-branches` → `network.name`. Admin backend `PUT /profiles/:id/qr-network-title` (şəbəkənin ana profilinə yazır) | — |
+| 2026-12-16 | Master QR linkinin sonu admindən: `profiles.qr_network_slug` (ana profil, qrSchema); `/qr-branches/:key` əvvəl slug, sonra username ilə axtarır. Admin backend `PUT /profiles/:id/qr-network-slug` (format + təkrar yoxlaması) | — |

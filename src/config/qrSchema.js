@@ -59,6 +59,9 @@ const PROFILE_COLUMNS = [
     // Master QR siyahısının başlığı — ana profildə saxlanır, admin yazır. Boşdursa ana profilin adı.
     // (Ana profil çox vaxt «İstehsalat» / ofisdir — onun adı qonağa brend kimi görünməməlidir.)
     { name: 'qr_network_title', definition: 'VARCHAR(120) NULL DEFAULT NULL' },
+    // Master QR linkinin sonu (qr.unipos.tech/filiallar/<slug>) — ana profildə, admin yazır və təkrarlanmamasını
+    // yoxlayır (başqa şəbəkənin slug-u / username-i ola bilməz). Boşdursa link username ilə qalır.
+    { name: 'qr_network_slug', definition: 'VARCHAR(60) NULL DEFAULT NULL' },
 ];
 
 // `sql/qr_orders.sql`-ə sonradan əlavə olunan sütunlar — köhnə cədvəldə də olsun
