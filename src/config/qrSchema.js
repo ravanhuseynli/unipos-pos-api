@@ -47,6 +47,8 @@ const PROFILE_COLUMNS = [
     { name: 'is_qr_takeaway', definition: 'INT NOT NULL DEFAULT 0' },
     // QR səbətində qonaq sayı seçimi (masaya sifarişdə) — superadmin açır, eyni tiplə əlavə edir
     { name: 'is_qr_guest_count', definition: 'INT NOT NULL DEFAULT 0' },
+    // QR-dan sifariş üçün hesaba giriş məcburidir (restoranda oturan üçün də) — superadmin açır, eyni tiplə əlavə edir
+    { name: 'is_qr_order_login', definition: 'INT NOT NULL DEFAULT 0' },
     // Masasız QR-da çatdırılma — yalnız manual rejimdə. Radius metrlə (0 — zona yoxlanmır),
     // haqq və minimum sifariş manatla. Superadmin də eyni tiplə əlavə edir.
     { name: 'is_qr_delivery', definition: 'INT NOT NULL DEFAULT 0' },

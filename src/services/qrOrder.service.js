@@ -133,6 +133,12 @@ const MAX_ADDRESS_DETAILS = 100;
  */
 const guestCountAllowed = (profile, mode) => Boolean(mode) && Number(profile?.is_qr_guest_count) === 1;
 
+/**
+ * Sifariş üçün QR hesabına giriş məcburidir: superadmin `is_qr_order_login`-i açıbsa HƏR sifariş növündə
+ * (masa QR-ı, masasız, takeaway, çatdırılma) qonaq daxil olmalıdır. Bağlıdırsa yalnız takeaway / çatdırılmada.
+ */
+const loginRequired = (profile) => Number(profile?.is_qr_order_login) === 1;
+
 const fmtMoney = (value) => money(value).toFixed(2);
 
 /** Çatdırılma ünvanı: mətn məcburidir; telefonun yeri (nöqtə) istəyə bağlı — kuryer üçün xəritə linki */
@@ -247,6 +253,8 @@ const describeTable = async ({ token, username }) => {
         mode,
         // Səbətdə qonaq sayı soruşulsun (bax: guestCountAllowed)
         guestCount: guestCountAllowed(profile, mode),
+        // Sifariş üçün hesaba giriş məcburidir (bax: loginRequired)
+        loginRequired: Boolean(mode) && loginRequired(profile),
         location: mode ? await qrGeo.describeLocationRule(profile, false) : { required: false, radius: 0 },
         online: await isRestaurantOnline(profile.id),
     };
@@ -274,6 +282,8 @@ const describeRestaurant = async ({ username }) => {
         delivery: deliveryAllowed(profile, mode) ? deliverySettings(profile) : null,
         // Səbətdə qonaq sayı soruşulsun (bax: guestCountAllowed)
         guestCount: guestCountAllowed(profile, mode),
+        // Sifariş üçün hesaba giriş məcburidir (bax: loginRequired)
+        loginRequired: Boolean(mode) && loginRequired(profile),
         location: tableless ? await qrGeo.describeLocationRule(profile, true) : { required: false, radius: 0 },
         online: await isRestaurantOnline(profile.id),
     };
@@ -525,6 +535,9 @@ const createOrder = async ({ body, ip, authHeader }) => {
     const customer = await resolveCustomer(authHeader);
 
     if (Number(profile.is_menu_block) === 1) throw new QrOrderError(403, 'menu_blocked', 'Menyu hazırda bağlıdır.');
+    if (!customer && loginRequired(profile)) {
+        throw new QrOrderError(401, 'login_required', 'Sifariş vermək üçün hesabınıza daxil olun.');
+    }
 
     // Sifariş növü: `table` (restoranda, defolt) | `takeaway` (gəlib götürəcəm) | `delivery` (çatdırılma).
     // Takeaway və çatdırılmada masa və radius yoxdur, QR hesabı (təsdiqlənmiş nömrə) məcburidir.
