@@ -173,6 +173,8 @@ const QR_MENU_COLUMNS = {
         { name: 'qr_subtitle_az', definition: 'VARCHAR(255) NULL DEFAULT NULL' },
         { name: 'qr_subtitle_en', definition: 'VARCHAR(255) NULL DEFAULT NULL' },
         { name: 'qr_subtitle_ru', definition: 'VARCHAR(255) NULL DEFAULT NULL' },
+        // «QR menyuda önə çıxar» (məhsuldakı köhnə is_highlight_qr ilə eyni ad)
+        { name: 'is_highlight_qr', definition: 'TINYINT NULL DEFAULT 0' },
     ],
     products: [
         // Məhsul adının tərcüməsi (kateqoriya kimi; boş → AZ `name`)
@@ -185,6 +187,8 @@ const QR_MENU_COLUMNS = {
         { name: 'qr_action_type', definition: 'VARCHAR(20) NULL DEFAULT NULL' },
         { name: 'qr_action_value', definition: 'VARCHAR(500) NULL DEFAULT NULL' },
         { name: 'qr_info_only', definition: 'TINYINT(1) NOT NULL DEFAULT 0' },
+        // «QR menyuda önə çıxar» — köhnə sütundur (admin modelində var), yoxdursa yaradılır
+        { name: 'is_highlight_qr', definition: 'TINYINT NULL DEFAULT 0' },
     ],
 };
 

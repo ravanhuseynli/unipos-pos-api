@@ -17,11 +17,17 @@ const OPTIONAL = {
     ],
     categories: [
         'name_en', 'name_ru', 'qr_icon', 'qr_subtitle_az', 'qr_subtitle_en', 'qr_subtitle_ru',
+        // «QR menyuda önə çıxar» — kateqoriya menyunun başına keçir
+        'is_highlight_qr',
     ],
     products: [
         'name_en', 'name_ru',
         'qr_icon', 'qr_badge_az', 'qr_badge_en', 'qr_badge_ru',
         'qr_action_type', 'qr_action_value', 'qr_info_only',
+        // «QR menyuda önə çıxar» — menyunun başındakı «Önə çıxanlar» bölməsi
+        'is_highlight_qr',
+        // Əl ilə kilid (stop-list, admin «Əl ilə kilidlə») — QR menyuda göstərilmir. Sütunu admin yaradır
+        'is_locked',
     ],
 };
 

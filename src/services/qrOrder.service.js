@@ -4,6 +4,7 @@ const { verifyTableToken, guestTokenFor } = require('../utils/tableToken');
 const { verifyQrUserToken, QrSessionError } = require('../utils/qrUserToken');
 const qrGeo = require('./qrGeo.service');
 const { outOfStockProductIds } = require('./productStock.service');
+const { menuColumns } = require('../config/menuColumns');
 
 /**
  * QR-dan masa sifarişi (bax: unipos-new-superadmin/docs/QR_ORDER_SOCKET_PLAN.md).
@@ -393,8 +394,10 @@ const normalizeLines = (items) => {
  */
 const buildOrderItems = async (profileId, lines, { costPrices = false } = {}) => {
     const productIds = [...new Set(lines.map((l) => l.productId))];
+    // Əl ilə kilid (stop-list) — menyudan gizlənir; köhnə səbətdə qalsa da sifariş edilmir
+    const hasLock = (await menuColumns()).has('products.is_locked');
     const [products] = await pool.query(
-        `SELECT p.id, p.name, p.price, p.cost_price, p.product_type, p.is_hidden_qr, c.is_hidden_qr AS category_hidden_qr
+        `SELECT p.id, p.name, p.price, p.cost_price, p.product_type, p.is_hidden_qr, c.is_hidden_qr AS category_hidden_qr${hasLock ? ', p.is_locked' : ''}
            FROM products p
            LEFT JOIN categories c ON c.id = p.category_id
           WHERE p.profile_id = ? AND p.id IN (?)`,
@@ -427,7 +430,7 @@ const buildOrderItems = async (profileId, lines, { costPrices = false } = {}) =>
         if (!product || Number(product.is_hidden_qr) === 1 || Number(product.category_hidden_qr) === 1) {
             throw new QrOrderError(400, 'product_unavailable', 'Səbətdəki məhsullardan biri artıq menyuda yoxdur.');
         }
-        if (outOfStock.has(Number(product.id))) {
+        if (outOfStock.has(Number(product.id)) || Number(product.is_locked) === 1) {
             throw new QrOrderError(400, 'product_unavailable', `"${product.name}" bitib — səbətdən çıxarın.`);
         }
         if (product.product_type === 'timer') {
