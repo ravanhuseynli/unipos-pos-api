@@ -430,7 +430,10 @@ const buildOrderItems = async (profileId, lines, { costPrices = false } = {}) =>
         if (!product || Number(product.is_hidden_qr) === 1 || Number(product.category_hidden_qr) === 1) {
             throw new QrOrderError(400, 'product_unavailable', 'Səbətdəki məhsullardan biri artıq menyuda yoxdur.');
         }
-        if (outOfStock.has(Number(product.id)) || Number(product.is_locked) === 1) {
+        if (Number(product.is_locked) === 1) {
+            throw new QrOrderError(400, 'product_unavailable', `"${product.name}" hal-hazırda mövcud deyil — səbətdən çıxarın.`);
+        }
+        if (outOfStock.has(Number(product.id))) {
             throw new QrOrderError(400, 'product_unavailable', `"${product.name}" bitib — səbətdən çıxarın.`);
         }
         if (product.product_type === 'timer') {

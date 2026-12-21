@@ -290,10 +290,7 @@ const getMenuList = async (req, res) => {
             LEFT JOIN printers pr ON pr.id = c.printer_id
             WHERE ac.id = ?
               AND (c.is_hidden_qr = 0 OR c.is_hidden_qr IS NULL)
-              AND (p.is_hidden_qr = 0 OR p.is_hidden_qr IS NULL)${cols.has('products.is_locked')
-                // Əl ilə kilidlənmiş (stop-list) məhsul QR menyuda görünmür — sifariş də edilə bilmir
-                // (qrOrder.service). Bütün məhsulları kilidli kateqoriya is_hidden_qr kimi menyudan düşür.
-                ? '\n              AND (p.is_locked = 0 OR p.is_locked IS NULL)' : ''}
+              AND (p.is_hidden_qr = 0 OR p.is_hidden_qr IS NULL)
             ORDER BY c.id, p.id
         `, [actualProfileId]);
 
@@ -371,7 +368,10 @@ const getMenuList = async (req, res) => {
                         name_en: row.product_name_en,
                         name_ru: row.product_name_ru,
                         // «QR menyuda önə çıxar» — menyunun başındakı bölmə + kartda nişan
-                        qr_highlight: Number(row.product_is_highlight_qr) === 1 ? 1 : null
+                        qr_highlight: Number(row.product_is_highlight_qr) === 1 ? 1 : null,
+                        // Stop-list (admin / kassa «Əl ilə kilidlə», products.is_locked) — menyuda QALIR,
+                        // qırmızı «Mövcud deyil» ilə, səbətə əlavə olunmur; sifarişi qrOrder.service rədd edir
+                        qr_unavailable: Number(row.product_is_locked) === 1 ? 1 : null
                     }),
                     // QR menyu — otel portalı sahələri (yalnız otel rejimində və yalnız dolu olanlar)
                     ...(isHotel ? sparse({

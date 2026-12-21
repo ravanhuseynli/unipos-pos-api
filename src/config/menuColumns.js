@@ -26,7 +26,7 @@ const OPTIONAL = {
         'qr_action_type', 'qr_action_value', 'qr_info_only',
         // «QR menyuda önə çıxar» — menyunun başındakı «Önə çıxanlar» bölməsi
         'is_highlight_qr',
-        // Əl ilə kilid (stop-list, admin «Əl ilə kilidlə») — QR menyuda göstərilmir. Sütunu admin yaradır
+        // Əl ilə kilid (stop-list, admin / kassa) — QR menyuda «Mövcud deyil» (qr_unavailable). Sütunu admin yaradır
         'is_locked',
     ],
 };
