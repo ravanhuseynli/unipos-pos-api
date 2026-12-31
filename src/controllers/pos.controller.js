@@ -37,24 +37,42 @@ function tr(row, prefix) {
     return out;
 }
 
+/** Bu API-nin çöldən görünən ünvanı — köhnə base64 şəkillərin tam URL-i üçün */
+const PUBLIC_API_URL = (process.env.PUBLIC_API_URL || 'https://qrapi.unipos.tech').replace(/\/$/, '');
+
 /**
  * Köhnə base64 şəklin (img_file boş) fayl kimi verildiyi nisbi yol. QR Next onu API domeninə bağlayır
- * və öz optimallaşdırıcısı ilə kiçildir. `v` — şəkil dəyişəndə URL də dəyişsin (keş).
+ * və öz optimallaşdırıcısı ilə kiçildir. `len` — base64-ün uzunluğu: şəkil dəyişəndə URL də dəyişsin (keş).
  */
-function legacyImagePath(kind, id, img) {
-    if (typeof img !== 'string') return null;
-    const m = img.slice(0, 40).match(/^data:(image\/[a-z0-9.+-]+);base64,/i);
-    if (!m || !LEGACY_IMAGE_TYPES.has(m[1].toLowerCase())) return null;
-    return `/api/pos/legacy-image/${kind}/${id}?v=${img.length}`;
-}
+const legacyImagePath = (kind, id, len) => (Number(len) > 0 ? `/api/pos/legacy-image/${kind}/${id}?v=${len}` : null);
 
-const LEGACY_IMAGE_TABLES = { category: 'categories', 'general-category': 'general_categories' };
+/**
+ * Menyu SELECT-i üçün şəkil sütunları. Base64 bazadan OXUNMUR — yalnız uzunluğu gəlir, şəkil isə
+ * `legacy-image` yolundan verilir. Əvvəl bir menyu 40 MB olurdu: QR Next onu keşləyə bilmirdi (limit 2 MB),
+ * hər ziyarətçi bazadan yenidən oxudurdu və API 4 GB yaddaş limitində çökürdü (2026-12-31 hücumu).
+ * SVG və naməlum dəyərlər əvvəlki kimi olduğu kimi qaytarılır (legacy-image onları vermir).
+ */
+const imageColumns = (alias, name) => {
+    const hasFile = `COALESCE(TRIM(${alias}.img_file), '') <> ''`;
+    const isLegacy = `LEFT(${alias}.img, 40) REGEXP '^data:image/(jpeg|jpg|png|webp|gif);base64,'`;
+    return `CASE WHEN ${hasFile} THEN NULL WHEN ${isLegacy} THEN NULL ELSE ${alias}.img END AS ${name}_img,
+                CASE WHEN ${hasFile} THEN 0 WHEN ${isLegacy} THEN CHAR_LENGTH(${alias}.img) ELSE 0 END AS ${name}_img_legacy_len,
+                ${alias}.img_file AS ${name}_img_file`;
+};
+
+/** Menyudakı şəkil: fayl → tam URL; köhnə base64 → legacy-image tam URL-i; qalanı olduğu kimi */
+const menuImage = (kind, id, file, img, legacyLen) => {
+    const legacy = legacyImagePath(kind, id, legacyLen);
+    return toImageValue(file, legacy ? `${PUBLIC_API_URL}${legacy}` : img);
+};
+
+const LEGACY_IMAGE_TABLES = { category: 'categories', product: 'products', 'general-category': 'general_categories' };
 // SVG verilmir: API domenində açılan SVG skript işlədə bilər; optimallaşdırıcı da SVG qəbul etmir
 const LEGACY_IMAGE_TYPES = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/gif']);
 
 /**
  * @desc    Köhnə base64 kateqoriya / üst kateqoriya şəklini fayl kimi verir (otel QR portalı)
- * @route   GET /api/pos/legacy-image/:kind/:id   (kind: category | general-category)
+ * @route   GET /api/pos/legacy-image/:kind/:id   (kind: category | product | general-category)
  *
  * Menyu cavabına 100+ KB-lıq base64 qoymaq əvəzinə portal bu URL-i işlədir. img_file varsa
  * həmin fayla yönləndirir. Açıqdır — menyu məlumatı onsuz da açıqdır.
@@ -206,6 +224,36 @@ const getGeneralCategories = async (req, res) => {
 };
 
 /**
+ * Menyu cavabının qısa keşi (profil → hazır JSON). Eyni anda gələn sorğular BİR hesablamanı gözləyir —
+ * trafik nə qədər çox olsa da, restoran başına 5 saniyədə ən çoxu bir dəfə bazaya gedilir. Xəta keşlənmir.
+ */
+const MENU_CACHE_MS = 5000;
+const menuCache = new Map();
+
+const cachedMenuJson = (profileId) => {
+    const key = String(profileId);
+    const now = Date.now();
+    const hit = menuCache.get(key);
+    if (hit && (hit.expires === null || hit.expires > now)) return hit.promise;
+
+    for (const [k, v] of menuCache) if (v.expires !== null && v.expires <= now) menuCache.delete(k);
+
+    const entry = { expires: null, promise: null }; // null — hələ hesablanır
+    entry.promise = buildMenu(profileId).then(
+        (menu) => {
+            entry.expires = Date.now() + MENU_CACHE_MS;
+            return JSON.stringify(menu);
+        },
+        (error) => {
+            menuCache.delete(key);
+            throw error;
+        }
+    );
+    menuCache.set(key, entry);
+    return entry.promise;
+};
+
+/**
  * @desc    Get menu list (nested structure)
  * @route   GET /api/pos/menu/:profileId
  */
@@ -225,262 +273,265 @@ const getMenuList = async (req, res) => {
             actualProfileId = profiles[0].id;
         }
 
-        // Könüllü sütunlar (EN/RU ad, otel portalı sahələri) — yalnız bazada olanlar seçilir
-        const cols = await menuColumns();
-
-        const [data] = await pool.execute(`
-            SELECT
-                ac.id AS profile_id, 
-                ac.logo,
-                ac.restaurant_name,
-                ac.username,
-                ac.is_menu,
-                ac.is_menu_block,
-                ac.is_qr_landing,
-                ac.is_hotel_mode,
-                ac.is_qr_price_choice,
-                ac.next_payment_date,
-                ac.background_img,
-                ac.address,
-                ac.about,
-                ac.phone,
-                ac.facebook,
-                ac.instagram,
-                ac.tiktok,
-                ac.twitter,
-                ac.google_map_link,
-                ac.google_maps_url,
-                ac.wifi_ssid,
-                ac.wifi_password,
-                ac.service_fee,
-                (SELECT COALESCE(ROUND(AVG(rating), 1), 0) FROM reviews WHERE LOWER(business_name) = LOWER(ac.username)) AS average_rating,
-                (SELECT COUNT(*) FROM reviews WHERE LOWER(business_name) = LOWER(ac.username)) AS review_count,
-                ac.open_hours,
-                ac.theme,
-                ac.menu_style,
-                c.id AS category_id,
-                c.name AS category_name,
-                c.img AS category_img,
-                c.img_file AS category_img_file,
-                c.discount AS category_discount,
-                c.general_categorie_id AS category_general_id,
-                c.ordering AS category_ordering${selectList(cols, 'categories', 'c', 'category_')},
-                p.id AS product_id,
-                p.name AS product_name,
-                p.price AS product_price,
-                p.cost_price,
-                p.no_discount,
-                p.no_service_fee,
-                p.own_set_price,
-                p.ingredient,
-                p.discount AS discount,
-                p.img AS product_img,
-                p.img_file AS product_img_file,
-                p.product_type,
-                p.timer_intervals,
-                p.are_orders_included,
-                p.hourly_price,
-                pr.local_name AS printer,
-                p.ordering AS product_ordering${selectList(cols, 'products', 'p', 'product_')}
-            FROM profiles ac
-            LEFT JOIN categories c ON c.profile_id = ac.id
-            -- Məhsul da bu restoranın olmalıdır: başqa profilin məhsulu bu profilin
-            -- kateqoriyasına bağlana bilir (kopyalanmış data) — admin API kimi profile_id ilə süzülür
-            LEFT JOIN products p ON p.category_id = c.id AND p.profile_id = ac.id
-            LEFT JOIN printers pr ON pr.id = c.printer_id
-            WHERE ac.id = ?
-              AND (c.is_hidden_qr = 0 OR c.is_hidden_qr IS NULL)
-              AND (p.is_hidden_qr = 0 OR p.is_hidden_qr IS NULL)
-            ORDER BY c.id, p.id
-        `, [actualProfileId]);
-
-        // Qalığı bitmiş məhsullar («Qalıq bitəndə blokla» açıq olanlar) menyuda göstərilmir (R6).
-        // Hesab alınmasa menyu gizlətməsiz qaytarılır — anbar xətası menyunu bağlamamalıdır.
-        let outOfStock = new Set();
-        if (data.length > 0) {
-            try {
-                outOfStock = await outOfStockProductIds(Number(data[0].profile_id));
-            } catch (error) {
-                console.error('GetMenuList out-of-stock:', error.message);
-            }
-        }
-        // Məhsulu yalnız qalıq səbəbindən boşalan kateqoriya da gizlənir (is_hidden_qr kimi);
-        // əvvəldən məhsulsuz kateqoriya isə əvvəlki kimi qalır
-        const emptiedByStock = new Set();
-
-        const menuMap = {};
-        // Otel portalı sahələri (sıra, ikon, nişan, hərəkət) yalnız otel rejimində göndərilir; qalan
-        // könüllü sahələr yalnız DOLU olanda — menyu cavabı bütün restoranlar üçün şişməsin
-        // (planşet tətbiqi də onu birbaşa yükləyir). QR Next olmayan sahəni boş sayır.
-        const isHotel = data.length > 0 && Number(data[0].is_hotel_mode) === 1;
-
-        for (const row of data) {
-            const cId = row.category_id;
-            const pId = row.product_id;
-
-            if (cId && !menuMap[cId]) {
-                menuMap[cId] = {
-                    id: cId,
-                    name: row.category_name,
-                    img: toImageValue(row.category_img_file, row.category_img),
-                    category_discount: row.category_discount,
-                    // QR menyu (əlavə sahələr — köhnə klientlər nəzərə almır; yalnız dolu olanlar)
-                    ...sparse({
-                        general_category_id: isHotel ? row.category_general_id : null,
-                        ordering: isHotel ? row.category_ordering : null,
-                        name_en: row.category_name_en,
-                        name_ru: row.category_name_ru,
-                        qr_icon: isHotel ? row.category_qr_icon : null,
-                        qr_subtitle: isHotel ? trOrNull(row, 'category_qr_subtitle') : null,
-                        // Köhnə base64 şəkil (img_file yoxdur) — portal onu fayl kimi bu yoldan alır
-                        qr_img: isHotel && !row.category_img_file ? legacyImagePath('category', cId, row.category_img) : null,
-                        // «QR menyuda önə çıxar» — bütün restoranlar (yalnız açıq olanda)
-                        qr_highlight: Number(row.category_is_highlight_qr) === 1 ? 1 : null
-                    }),
-                    products: []
-                };
-            }
-
-            if (pId && menuMap[cId] && outOfStock.has(Number(pId))) {
-                emptiedByStock.add(cId);
-                continue;
-            }
-
-            if (pId && menuMap[cId]) {
-                menuMap[cId].products.push({
-                    id: pId,
-                    name: row.product_name,
-                    price: row.product_price,
-                    cost_price: row.cost_price,
-                    no_discount: row.no_discount,
-                    no_service_fee: row.no_service_fee,
-                    own_set_price: row.own_set_price,
-                    discount: row.discount,
-                    ingredient: row.ingredient,
-                    img: toImageValue(row.product_img_file, row.product_img),
-                    product_type: row.product_type,
-                    timer_intervals: typeof row.timer_intervals === 'string' ? JSON.parse(row.timer_intervals) : row.timer_intervals,
-                    are_orders_included: row.are_orders_included,
-                    hourly_price: row.hourly_price,
-                    printer: row.printer,
-                    // Ad tərcüməsi — yalnız dolu olanda (bütün restoranlar; kateqoriyadakı kimi)
-                    ...sparse({
-                        name_en: row.product_name_en,
-                        name_ru: row.product_name_ru,
-                        // «QR menyuda önə çıxar» — menyunun başındakı bölmə + kartda nişan
-                        qr_highlight: Number(row.product_is_highlight_qr) === 1 ? 1 : null,
-                        // Stop-list (admin / kassa «Əl ilə kilidlə», products.is_locked) — menyuda QALIR,
-                        // qırmızı «Mövcud deyil» ilə, səbətə əlavə olunmur; sifarişi qrOrder.service rədd edir
-                        qr_unavailable: Number(row.product_is_locked) === 1 ? 1 : null
-                    }),
-                    // QR menyu — otel portalı sahələri (yalnız otel rejimində və yalnız dolu olanlar)
-                    ...(isHotel ? sparse({
-                        ordering: row.product_ordering,
-                        qr_icon: row.product_qr_icon,
-                        qr_badge: trOrNull(row, 'product_qr_badge'),
-                        qr_action_type: row.product_qr_action_type,
-                        qr_action_value: row.product_qr_action_value,
-                        qr_info_only: Number(row.product_qr_info_only) === 1 ? 1 : null
-                    }) : {})
-                });
-            }
-        }
-
-        for (const cId of emptiedByStock) {
-            if (menuMap[cId] && menuMap[cId].products.length === 0) delete menuMap[cId];
-        }
-        const menu = Object.values(menuMap);
-
-        // Üst kateqoriyalar — otel portalının plitələri, menyuda EN/RU ad. Şəkil YALNIZ fayl URL-i:
-        // köhnə base64 `img` cavaba qoyulmur (menyu cavabı yenə 20 MB olmasın — bax MEMORY.md).
-        let generalCategories = [];
-        // Plitələr yalnız otel portalında lazımdır
-        if (isHotel) try {
-            const [gRows] = await pool.execute(
-                `SELECT g.id, g.name, g.ordering,
-                        CASE WHEN g.img LIKE 'data:image/%' AND g.img NOT LIKE 'data:image/svg%' THEN CHAR_LENGTH(g.img) ELSE 0 END AS legacy_img_len
-                        ${selectList(cols, 'general_categories', 'g', '')}
-                   FROM general_categories g WHERE g.profile_id = ? ORDER BY g.ordering, g.id`,
-                [actualProfileId]
-            );
-            generalCategories = gRows.map((g) => ({
-                id: g.id,
-                name: g.name,
-                name_en: g.name_en || null,
-                name_ru: g.name_ru || null,
-                ordering: g.ordering,
-                // Fayl şəkli — tam URL; köhnə base64 — fayl kimi verən yol (cavaba base64 qoyulmur)
-                img: g.img_file
-                    ? toImageValue(g.img_file, null)
-                    : g.legacy_img_len > 0 ? `/api/pos/legacy-image/general-category/${g.id}?v=${g.legacy_img_len}` : null,
-                qr_icon: g.qr_icon || null,
-                qr_subtitle: tr(g, 'qr_subtitle'),
-                qr_layout: g.qr_layout || null
-            }));
-        } catch (error) {
-            console.error('GetMenuList general_categories:', error.message);
-        }
-
-        let profile = {};
-        if (data.length > 0) {
-            profile = {
-                id: data[0].profile_id,
-                logo: data[0].logo,
-                restaurant_name: data[0].restaurant_name,
-                username: data[0].username,
-                // Superadmin → "Menyu Aktivdir (QR menyu modulu)". 0 olanda QR menyu açılmamalıdır.
-                is_menu: data[0].is_menu,
-                is_menu_block: data[0].is_menu_block,
-                // Superadmin → QR landing səhifəsi. 1 = `/<restoran>` landing göstərir, 0 = birbaşa menyu.
-                is_qr_landing: data[0].is_qr_landing,
-                // Superadmin → otel rejimi. 1 = `/<restoran>` otel qonaq portalı göstərir (GET /api/hotel/:username)
-                is_hotel_mode: data[0].is_hotel_mode,
-                // Superadmin → adi / maya qiymət seçimi. 1 = QR menyu girişdə soruşur; maya seçilsə
-                // hər yerdə yalnız maya qiyməti görünür və sifariş maya ilə hesablanır (qrOrder.service)
-                is_qr_price_choice: data[0].is_qr_price_choice,
-                next_payment_date: data[0].next_payment_date,
-                background_img: data[0].background_img,
-                address: data[0].address,
-                about: data[0].about,
-                phone: data[0].phone,
-                facebook: data[0].facebook,
-                instagram: data[0].instagram,
-                tiktok: data[0].tiktok,
-                twitter: data[0].twitter,
-                google_map_link: data[0].google_map_link,
-                google_maps_url: data[0].google_maps_url,
-                wifi_ssid: data[0].wifi_ssid,
-                wifi_password: data[0].wifi_password,
-                service_fee: data[0].service_fee,
-                average_rating: data[0].average_rating,
-                review_count: data[0].review_count,
-                open_hours: data[0].open_hours,
-
-                /*
-                  QR menyunun görünüşü — restoran sahibi admin paneldən seçir.
-                  `theme` palitranı, `menu_style` isə sıralanmanı təyin edir.
-
-                  Dəyərlər OLDUĞU KİMİ ötürülür, burada yoxlanılmır: QR tətbiqi
-                  naməlum və ya boş dəyəri səssizcə defolta (`komur` / `yumsaq`)
-                  endirir. Beləliklə 14-cü tema əlavə ediləndə bu API-yə toxunmaq
-                  lazım gəlmir.
-
-                  Etibarlı dəyərlər:
-                    theme      — komur, terrakota, mese, gece, deniz, sarab,
-                                 safran, nar, zeytun, kakao, fistiq, badimcan,
-                                 mermer
-                    menu_style — yumsaq, keskin, siyahi, klassik
-                */
-                theme: data[0].theme,
-                menu_style: data[0].menu_style
-            };
-        }
-
-        res.json({ profile, menu, general_categories: generalCategories });
+        res.type('json').send(await cachedMenuJson(actualProfileId));
     } catch (error) {
         console.error('GetMenuList error:', error);
         res.status(500).json({ error: 'Server error' });
     }
+};
+
+/** Menyunun özü: { profile, menu, general_categories } */
+const buildMenu = async (actualProfileId) => {
+    // Könüllü sütunlar (EN/RU ad, otel portalı sahələri) — yalnız bazada olanlar seçilir
+    const cols = await menuColumns();
+
+    const [data] = await pool.execute(`
+        SELECT
+            ac.id AS profile_id, 
+            ac.logo,
+            ac.restaurant_name,
+            ac.username,
+            ac.is_menu,
+            ac.is_menu_block,
+            ac.is_qr_landing,
+            ac.is_hotel_mode,
+            ac.is_qr_price_choice,
+            ac.next_payment_date,
+            ac.background_img,
+            ac.address,
+            ac.about,
+            ac.phone,
+            ac.facebook,
+            ac.instagram,
+            ac.tiktok,
+            ac.twitter,
+            ac.google_map_link,
+            ac.google_maps_url,
+            ac.wifi_ssid,
+            ac.wifi_password,
+            ac.service_fee,
+            (SELECT COALESCE(ROUND(AVG(rating), 1), 0) FROM reviews WHERE LOWER(business_name) = LOWER(ac.username)) AS average_rating,
+            (SELECT COUNT(*) FROM reviews WHERE LOWER(business_name) = LOWER(ac.username)) AS review_count,
+            ac.open_hours,
+            ac.theme,
+            ac.menu_style,
+            c.id AS category_id,
+            c.name AS category_name,
+            ${imageColumns('c', 'category')},
+            c.discount AS category_discount,
+            c.general_categorie_id AS category_general_id,
+            c.ordering AS category_ordering${selectList(cols, 'categories', 'c', 'category_')},
+            p.id AS product_id,
+            p.name AS product_name,
+            p.price AS product_price,
+            p.cost_price,
+            p.no_discount,
+            p.no_service_fee,
+            p.own_set_price,
+            p.ingredient,
+            p.discount AS discount,
+            ${imageColumns('p', 'product')},
+            p.product_type,
+            p.timer_intervals,
+            p.are_orders_included,
+            p.hourly_price,
+            pr.local_name AS printer,
+            p.ordering AS product_ordering${selectList(cols, 'products', 'p', 'product_')}
+        FROM profiles ac
+        LEFT JOIN categories c ON c.profile_id = ac.id
+        -- Məhsul da bu restoranın olmalıdır: başqa profilin məhsulu bu profilin
+        -- kateqoriyasına bağlana bilir (kopyalanmış data) — admin API kimi profile_id ilə süzülür
+        LEFT JOIN products p ON p.category_id = c.id AND p.profile_id = ac.id
+        LEFT JOIN printers pr ON pr.id = c.printer_id
+        WHERE ac.id = ?
+          AND (c.is_hidden_qr = 0 OR c.is_hidden_qr IS NULL)
+          AND (p.is_hidden_qr = 0 OR p.is_hidden_qr IS NULL)
+        ORDER BY c.id, p.id
+    `, [actualProfileId]);
+
+    // Qalığı bitmiş məhsullar («Qalıq bitəndə blokla» açıq olanlar) menyuda göstərilmir (R6).
+    // Hesab alınmasa menyu gizlətməsiz qaytarılır — anbar xətası menyunu bağlamamalıdır.
+    let outOfStock = new Set();
+    if (data.length > 0) {
+        try {
+            outOfStock = await outOfStockProductIds(Number(data[0].profile_id));
+        } catch (error) {
+            console.error('GetMenuList out-of-stock:', error.message);
+        }
+    }
+    // Məhsulu yalnız qalıq səbəbindən boşalan kateqoriya da gizlənir (is_hidden_qr kimi);
+    // əvvəldən məhsulsuz kateqoriya isə əvvəlki kimi qalır
+    const emptiedByStock = new Set();
+
+    const menuMap = {};
+    // Otel portalı sahələri (sıra, ikon, nişan, hərəkət) yalnız otel rejimində göndərilir; qalan
+    // könüllü sahələr yalnız DOLU olanda — menyu cavabı bütün restoranlar üçün şişməsin
+    // (planşet tətbiqi də onu birbaşa yükləyir). QR Next olmayan sahəni boş sayır.
+    const isHotel = data.length > 0 && Number(data[0].is_hotel_mode) === 1;
+
+    for (const row of data) {
+        const cId = row.category_id;
+        const pId = row.product_id;
+
+        if (cId && !menuMap[cId]) {
+            menuMap[cId] = {
+                id: cId,
+                name: row.category_name,
+                img: menuImage('category', cId, row.category_img_file, row.category_img, row.category_img_legacy_len),
+                category_discount: row.category_discount,
+                // QR menyu (əlavə sahələr — köhnə klientlər nəzərə almır; yalnız dolu olanlar)
+                ...sparse({
+                    general_category_id: isHotel ? row.category_general_id : null,
+                    ordering: isHotel ? row.category_ordering : null,
+                    name_en: row.category_name_en,
+                    name_ru: row.category_name_ru,
+                    qr_icon: isHotel ? row.category_qr_icon : null,
+                    qr_subtitle: isHotel ? trOrNull(row, 'category_qr_subtitle') : null,
+                    // Köhnə base64 şəkil (img_file yoxdur) — portal onu fayl kimi bu yoldan alır
+                    qr_img: isHotel && !row.category_img_file ? legacyImagePath('category', cId, row.category_img_legacy_len) : null,
+                    // «QR menyuda önə çıxar» — bütün restoranlar (yalnız açıq olanda)
+                    qr_highlight: Number(row.category_is_highlight_qr) === 1 ? 1 : null
+                }),
+                products: []
+            };
+        }
+
+        if (pId && menuMap[cId] && outOfStock.has(Number(pId))) {
+            emptiedByStock.add(cId);
+            continue;
+        }
+
+        if (pId && menuMap[cId]) {
+            menuMap[cId].products.push({
+                id: pId,
+                name: row.product_name,
+                price: row.product_price,
+                cost_price: row.cost_price,
+                no_discount: row.no_discount,
+                no_service_fee: row.no_service_fee,
+                own_set_price: row.own_set_price,
+                discount: row.discount,
+                ingredient: row.ingredient,
+                img: menuImage('product', pId, row.product_img_file, row.product_img, row.product_img_legacy_len),
+                product_type: row.product_type,
+                timer_intervals: typeof row.timer_intervals === 'string' ? JSON.parse(row.timer_intervals) : row.timer_intervals,
+                are_orders_included: row.are_orders_included,
+                hourly_price: row.hourly_price,
+                printer: row.printer,
+                // Ad tərcüməsi — yalnız dolu olanda (bütün restoranlar; kateqoriyadakı kimi)
+                ...sparse({
+                    name_en: row.product_name_en,
+                    name_ru: row.product_name_ru,
+                    // «QR menyuda önə çıxar» — menyunun başındakı bölmə + kartda nişan
+                    qr_highlight: Number(row.product_is_highlight_qr) === 1 ? 1 : null,
+                    // Stop-list (admin / kassa «Əl ilə kilidlə», products.is_locked) — menyuda QALIR,
+                    // qırmızı «Mövcud deyil» ilə, səbətə əlavə olunmur; sifarişi qrOrder.service rədd edir
+                    qr_unavailable: Number(row.product_is_locked) === 1 ? 1 : null
+                }),
+                // QR menyu — otel portalı sahələri (yalnız otel rejimində və yalnız dolu olanlar)
+                ...(isHotel ? sparse({
+                    ordering: row.product_ordering,
+                    qr_icon: row.product_qr_icon,
+                    qr_badge: trOrNull(row, 'product_qr_badge'),
+                    qr_action_type: row.product_qr_action_type,
+                    qr_action_value: row.product_qr_action_value,
+                    qr_info_only: Number(row.product_qr_info_only) === 1 ? 1 : null
+                }) : {})
+            });
+        }
+    }
+
+    for (const cId of emptiedByStock) {
+        if (menuMap[cId] && menuMap[cId].products.length === 0) delete menuMap[cId];
+    }
+    const menu = Object.values(menuMap);
+
+    // Üst kateqoriyalar — otel portalının plitələri, menyuda EN/RU ad. Şəkil YALNIZ fayl URL-i:
+    // köhnə base64 `img` cavaba qoyulmur (menyu cavabı yenə 20 MB olmasın — bax MEMORY.md).
+    let generalCategories = [];
+    // Plitələr yalnız otel portalında lazımdır
+    if (isHotel) try {
+        const [gRows] = await pool.execute(
+            `SELECT g.id, g.name, g.ordering,
+                    CASE WHEN g.img LIKE 'data:image/%' AND g.img NOT LIKE 'data:image/svg%' THEN CHAR_LENGTH(g.img) ELSE 0 END AS legacy_img_len
+                    ${selectList(cols, 'general_categories', 'g', '')}
+               FROM general_categories g WHERE g.profile_id = ? ORDER BY g.ordering, g.id`,
+            [actualProfileId]
+        );
+        generalCategories = gRows.map((g) => ({
+            id: g.id,
+            name: g.name,
+            name_en: g.name_en || null,
+            name_ru: g.name_ru || null,
+            ordering: g.ordering,
+            // Fayl şəkli — tam URL; köhnə base64 — fayl kimi verən yol (cavaba base64 qoyulmur)
+            img: g.img_file
+                ? toImageValue(g.img_file, null)
+                : g.legacy_img_len > 0 ? `/api/pos/legacy-image/general-category/${g.id}?v=${g.legacy_img_len}` : null,
+            qr_icon: g.qr_icon || null,
+            qr_subtitle: tr(g, 'qr_subtitle'),
+            qr_layout: g.qr_layout || null
+        }));
+    } catch (error) {
+        console.error('GetMenuList general_categories:', error.message);
+    }
+
+    let profile = {};
+    if (data.length > 0) {
+        profile = {
+            id: data[0].profile_id,
+            logo: data[0].logo,
+            restaurant_name: data[0].restaurant_name,
+            username: data[0].username,
+            // Superadmin → "Menyu Aktivdir (QR menyu modulu)". 0 olanda QR menyu açılmamalıdır.
+            is_menu: data[0].is_menu,
+            is_menu_block: data[0].is_menu_block,
+            // Superadmin → QR landing səhifəsi. 1 = `/<restoran>` landing göstərir, 0 = birbaşa menyu.
+            is_qr_landing: data[0].is_qr_landing,
+            // Superadmin → otel rejimi. 1 = `/<restoran>` otel qonaq portalı göstərir (GET /api/hotel/:username)
+            is_hotel_mode: data[0].is_hotel_mode,
+            // Superadmin → adi / maya qiymət seçimi. 1 = QR menyu girişdə soruşur; maya seçilsə
+            // hər yerdə yalnız maya qiyməti görünür və sifariş maya ilə hesablanır (qrOrder.service)
+            is_qr_price_choice: data[0].is_qr_price_choice,
+            next_payment_date: data[0].next_payment_date,
+            background_img: data[0].background_img,
+            address: data[0].address,
+            about: data[0].about,
+            phone: data[0].phone,
+            facebook: data[0].facebook,
+            instagram: data[0].instagram,
+            tiktok: data[0].tiktok,
+            twitter: data[0].twitter,
+            google_map_link: data[0].google_map_link,
+            google_maps_url: data[0].google_maps_url,
+            wifi_ssid: data[0].wifi_ssid,
+            wifi_password: data[0].wifi_password,
+            service_fee: data[0].service_fee,
+            average_rating: data[0].average_rating,
+            review_count: data[0].review_count,
+            open_hours: data[0].open_hours,
+
+            /*
+              QR menyunun görünüşü — restoran sahibi admin paneldən seçir.
+              `theme` palitranı, `menu_style` isə sıralanmanı təyin edir.
+
+              Dəyərlər OLDUĞU KİMİ ötürülür, burada yoxlanılmır: QR tətbiqi
+              naməlum və ya boş dəyəri səssizcə defolta (`komur` / `yumsaq`)
+              endirir. Beləliklə 14-cü tema əlavə ediləndə bu API-yə toxunmaq
+              lazım gəlmir.
+
+              Etibarlı dəyərlər:
+                theme      — komur, terrakota, mese, gece, deniz, sarab,
+                             safran, nar, zeytun, kakao, fistiq, badimcan,
+                             mermer
+                menu_style — yumsaq, keskin, siyahi, klassik
+            */
+            theme: data[0].theme,
+            menu_style: data[0].menu_style
+        };
+    }
+
+    return { profile, menu, general_categories: generalCategories };
 };
 
 /**
