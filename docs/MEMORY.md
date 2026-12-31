@@ -107,3 +107,10 @@ DB_HOST=127.0.0.1 DB_PORT=33999 DB_USER=root DB_PASSWORD= DB_NAME=unipos_test PO
 - Admin-in `SALE_BOM_HYDRATE=1` rejimi (kartı filial nüsxəsindən köçürmə) burada YOXDUR — o rejim standart söndürülüdür.
 - Yalnız açarı açıq məhsullar üçün bir neçə sorğu (məhsullar, kartlar BFS, hazır mallar, anbarlar, qalıq cəmi) — açarı açıq məhsul yoxdursa bir sorğu.
 - Sürət: `product_bom.product_id` və `inventory_items.product_id` indeksi lazımdır (`sql/stock_indexes.sql`). Ölçü (500 min kart, 200 min mal, 40 açarlı məhsul): indekssiz +~210 ms, indekslə +~4 ms; açarsız restoran +~1 ms.
+
+## Menyu cavabı və base64 (2026-12-31)
+
+- `products.img` / `categories.img` fayla köçürüləndən sonra da bazada qalır — `SELECT img` onu hər dəfə oxuyur. Menyuda YALNIZ `imageColumns()` işlədin.
+- QR Next cavabı keşləyir, amma Next data keşinin limiti 2 MB-dır: böyük cavab səssizcə keşlənmir və hər ziyarətçi API-yə düşür.
+- `PUBLIC_API_URL` (defolt `https://qrapi.unipos.tech`) — `legacy-image` tam URL-inin domeni; QR Next `remotePatterns`-də olmalıdır.
+- Menyu 5 san keşlənir (`MENU_CACHE_MS`): admin dəyişikliyi ən geci 5 san (QR-da +10 san ISR) sonra görünür.
