@@ -114,3 +114,11 @@ DB_HOST=127.0.0.1 DB_PORT=33999 DB_USER=root DB_PASSWORD= DB_NAME=unipos_test PO
 - QR Next cavabı keşləyir, amma Next data keşinin limiti 2 MB-dır: böyük cavab səssizcə keşlənmir və hər ziyarətçi API-yə düşür.
 - `PUBLIC_API_URL` (defolt `https://qrapi.unipos.tech`) — `legacy-image` tam URL-inin domeni; QR Next `remotePatterns`-də olmalıdır.
 - Menyu 5 san keşlənir (`MENU_CACHE_MS`): admin dəyişikliyi ən geci 5 san (QR-da +10 san ISR) sonra görünür.
+
+## Kassa socket-i: rədd = klient birdəfəlik dayanır (2026-12-31)
+
+`/pos` middleware-də `next(err)` klientə CONNECT_ERROR göndərir və socket.io-client bundan sonra özü qoşulmur. API çökəndən
+sonra kassalar satış edirdi, QR menyu isə «restoran onlayn sifariş qəbul etmir» yazırdı (`online` = master kassanın socket-i).
+İndi `rejectPos()`: müvəqqəti səbəblərdə (server_error, köhnə nişan, nişansız, çox cəhd) xəta göndərilmir, 15 san sonra bağlantı
+kəsilir və kassa özü qoşulur. Yalnız `account_inactive` / `invalid_credentials` qəti rəddir. Artıq dayanmış kassa üçün
+proqramı bir dəfə bağlayıb açmaq lazımdır.

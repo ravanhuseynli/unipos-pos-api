@@ -49,6 +49,26 @@ const authError = (code) => {
     return err;
 };
 
+/**
+ * Keçici rədd: kassa bir az sonra ÖZÜ yenidən qoşulsun.
+ *
+ * `next(err)` klientə CONNECT_ERROR göndərir və socket.io-client bundan sonra bir daha cəhd ETMİR:
+ * kassa açıq qalır, amma proqram yenidən başladılana qədər QR menyuda restoran «onlayn sifariş
+ * qəbul etmir» görünür (2026-12-31 — API çökəndən sonra bir neçə restoran belə qalmışdı). Üstəlik
+ * `session_revoked` kassanı köhnə girişə keçirir, strict rejimdə isə o heç vaxt qəbul olunmur.
+ * Xəta göndərmədən bağlantını kəsəndə klient avtomatik qoşulur və hər dəfə ən son nişanı oxuyur
+ * (kassa nişanı 5 dəqiqədən bir yeniləyir).
+ * Gecikmə: klient uğurlu TCP qoşulmadan sonra gözləmə vaxtını sıfırlayır, dərhal kəssək 2 san-dən bir vurardı.
+ */
+const RETRY_CLOSE_MS = Number(process.env.POS_SOCKET_RETRY_MS) || 15 * 1000;
+const FINAL_CODES = new Set(['account_inactive', 'invalid_credentials']);
+
+const rejectPos = (socket, next, code) => {
+    if (FINAL_CODES.has(code)) return next(authError(code));
+    setTimeout(() => socket.conn.close(), RETRY_CLOSE_MS).unref();
+    return undefined;
+};
+
 /** Sessiya tokeni ilə: { token } → terminal (profile_id, terminal_id, is_master) */
 const terminalFromToken = async (token) => {
     const session = await verifySession(String(token), null);
@@ -74,7 +94,7 @@ const terminalFromCredentials = async ({ restaurantName, terminalId, terminalPas
 
 const authenticatePos = async (socket, next) => {
     const ip = clientIp(socket);
-    if (isBlocked(ip)) return next(authError('too_many_attempts'));
+    if (isBlocked(ip)) return rejectPos(socket, next, 'too_many_attempts');
 
     try {
         const auth = socket.handshake.auth || {};
@@ -86,15 +106,15 @@ const authenticatePos = async (socket, next) => {
                 if (!(error instanceof PosSessionError)) throw error;
                 recordFailure(ip);
                 // invalid_token / session_revoked / session_expired / account_inactive
-                return next(authError(error.code));
+                return rejectPos(socket, next, error.code);
             }
         } else if (POS_AUTH_MODE === 'strict') {
-            return next(authError('token_required'));
+            return rejectPos(socket, next, 'token_required');
         } else {
             terminal = await terminalFromCredentials(auth);
             if (!terminal) {
                 recordFailure(ip);
-                return next(authError('invalid_credentials'));
+                return rejectPos(socket, next, 'invalid_credentials');
             }
         }
 
@@ -115,7 +135,7 @@ const authenticatePos = async (socket, next) => {
         return next();
     } catch (error) {
         console.error('POS socket auth error:', error);
-        return next(authError('server_error'));
+        return rejectPos(socket, next, 'server_error');
     }
 };
 
