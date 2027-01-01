@@ -1,3 +1,4 @@
+const net = require('net');
 const rateLimit = require('express-rate-limit');
 const { verifySession, PosSessionError } = require('../services/terminalSession.service');
 
@@ -92,19 +93,30 @@ const checkProfileParam = (req, res, next, value) => {
     return next();
 };
 
-/**
- * Terminal şifrəsinin brute-force-una qarşı: IP + restoran başına 15 dəqiqədə 20
- * UĞURSUZ cəhd. Uğurlu login sayılmır. `res.locals.loginFailed = true` — 200 ilə
- * uğursuzluq qaytaran köhnə endpoint-lər (POST /pos/profile) üçün.
- *
- * Açarda restoran adı da var: nginx arxasında (TRUST_PROXY təyin olunmayıbsa) bütün
- * sorğular eyni IP-dən görünür — bir restoranın səhv cəhdləri digərlərini bloklamasın.
- */
-const terminalLoginLimiter = rateLimit({
+/** IP açarı: IPv6-da bir abunəçi bütün /64-ü idarə edir — hər ünvan ayrıca sayılmasın */
+const ipKey = (req) => {
+    const ip = String(req.ip || '').replace(/^::ffff:/i, '');
+    if (!net.isIPv6(ip)) return ip;
+    const [head, tail] = ip.split('::');
+    const left = head ? head.split(':') : [];
+    const right = tail ? tail.split(':') : [];
+    const full = ip.includes('::') ? [...left, ...Array(Math.max(0, 8 - left.length - right.length)).fill('0'), ...right] : left;
+    return `${full.slice(0, 4).map((h) => parseInt(h || '0', 16).toString(16)).join(':')}::/64`;
+};
+
+/** `terminal_id` (bazada int). Yalnız rəqəm: MySQL "12abc" və "1.2e1"-i də 12 sayır, limit isə ayrı sayardı */
+const readTerminalId = (body) => {
+    const raw = body?.terminal_id ?? body?.terminalId;
+    const s = typeof raw === 'number' || typeof raw === 'string' ? String(raw).trim() : '';
+    return /^\d{1,12}$/.test(s) ? String(Number(s)) : null;
+};
+
+/** 200 ilə uğursuzluq qaytaran köhnə endpoint-lər (POST /pos/profile) `res.locals.loginFailed = true` qoyur */
+const failedLoginLimiter = (max, keyGenerator) => rateLimit({
     windowMs: 15 * 60 * 1000,
-    max: 20,
+    max,
     skipSuccessfulRequests: true,
-    keyGenerator: (req) => `${req.ip}|${String(req.body?.username || req.body?.restaurantName || '').toLowerCase()}`,
+    keyGenerator,
     requestWasSuccessful: (req, res) => res.statusCode < 400 && !res.locals.loginFailed,
     message: {
         success: false,
@@ -114,10 +126,32 @@ const terminalLoginLimiter = rateLimit({
     }
 });
 
+/**
+ * Terminal şifrəsinin brute-force-una qarşı (yalnız UĞURSUZ cəhdlər sayılır, 15 dəqiqədə):
+ *   - bir IP-dən 60 — terminal ID-dən və restoran adından asılı olmayaraq;
+ *   - bir IP-dən eyni terminala 20.
+ * Açarda restoran adı YOXDUR: MySQL adın sonundakı boşluğu, böyük/kiçik hərfi fərqləndirmir və adı
+ * dəyişməklə sayğac hər dəfə sıfırlanırdı (2027-01-01). Real IP üçün TRUST_PROXY təyin olunmalıdır.
+ */
+const terminalLoginLimiter = [
+    failedLoginLimiter(60, ipKey),
+    failedLoginLimiter(20, (req) => `${ipKey(req)}|${readTerminalId(req.body) ?? 'x'}`),
+    (req, res, next) => {
+        const raw = req.body?.terminal_id ?? req.body?.terminalId;
+        // Boş ID-ni kontroller özü cavablandırır (400 / köhnə format)
+        if (raw === undefined || raw === null || raw === '' || readTerminalId(req.body)) return next();
+        return sendError(res, 401, 'invalid_credentials', 'Terminal ID və ya şifrə yanlışdır.');
+    },
+];
+
+/** Restoran hesabı ilə giriş (POST /auth/login) — bir IP-dən 15 dəqiqədə 20 uğursuz cəhd */
+const accountLoginLimiter = failedLoginLimiter(20, ipKey);
+
 module.exports = {
     POS_AUTH_MODE: MODE,
     posAuth,
     requireTerminalSession,
     checkProfileParam,
     terminalLoginLimiter,
+    accountLoginLimiter,
 };
