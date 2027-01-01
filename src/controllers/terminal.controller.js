@@ -17,12 +17,20 @@ const MIME_TYPES = {
     '.gif': 'image/gif'
 };
 
+/** «/uploads/ad.png» — alt qovluq və «..» yoxdur */
+const UPLOAD_IMAGE = /^\/?uploads\/([A-Za-z0-9_-][A-Za-z0-9._-]*)$/;
+
 const imageToBase64 = async (filePath) => {
     if (!filePath) return '';
     try {
-        const fullPath = path.join(UPLOADS_BASE, filePath);
-        const ext = path.extname(filePath).toLowerCase();
-        const mimeType = MIME_TYPES[ext] || 'image/jpeg';
+        // Yol bazadandır, onu restoran özü yaza bilər: yalnız uploads qovluğundakı şəkil oxunur.
+        // «../../.env» kimi yol və ya qovluqdan kənara aparan link baza parolunu qaytarırdı (2027-01-02).
+        const name = UPLOAD_IMAGE.exec(String(filePath))?.[1];
+        const mimeType = name && MIME_TYPES[path.extname(name).toLowerCase()];
+        if (!mimeType) return '';
+        const dir = await fs.promises.realpath(path.join(UPLOADS_BASE, 'uploads'));
+        const fullPath = await fs.promises.realpath(path.join(dir, name));
+        if (path.dirname(fullPath) !== dir) return '';
         const buffer = await fs.promises.readFile(fullPath);
         return `data:${mimeType};base64,${buffer.toString('base64')}`;
     } catch (err) {
