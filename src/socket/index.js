@@ -4,6 +4,7 @@ const { verifyGuestToken } = require('../utils/tableToken');
 const qrOrders = require('../services/qrOrder.service');
 const { verifySession, PosSessionError } = require('../services/terminalSession.service');
 const { POS_AUTH_MODE } = require('../middleware/pos_auth.middleware');
+const { allowSocket } = require('../utils/warpBlock');
 
 /**
  * Global socket — bütün restoranların kassaları və QR qonaqları bura qoşulur.
@@ -190,6 +191,7 @@ function initSocket(httpServer) {
     const origins = (process.env.SOCKET_CORS_ORIGIN || '*').split(',').map((o) => o.trim()).filter(Boolean);
     const io = new Server(httpServer, {
         cors: { origin: origins.includes('*') ? '*' : origins },
+        allowRequest: allowSocket,
     });
 
     const pos = io.of('/pos');

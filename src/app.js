@@ -34,6 +34,9 @@ app.use(cors({
 // Handle preflight requests
 app.options('*', cors());
 
+// Hücumçunun işlətdiyi Cloudflare WARP — hər şeydən əvvəl (utils/warpBlock.js)
+app.use(require('./utils/warpBlock').warpBlock);
+
 // Rate limiting
 const limiter = rateLimit({
     windowMs: 15 * 60 * 1000, // 15 minutes
